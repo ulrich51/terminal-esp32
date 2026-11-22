@@ -65,8 +65,9 @@ matériel physique est fait. Reste à faire à réception : voir
    # → Mission Control Kiosk  (tout en haut du menu principal)
    ```
    Par défaut la cible est AI-Tower via le tunnel WireGuard dédié
-   (`MC_HOST=10.66.0.1`, voir « Accès distant via WireGuard » ci-dessous
-   pour les clés à renseigner dans `MC_WG_PRIVATE_KEY`). Le mot de passe
+   (`MC_HOST=10.66.0.1`, voir « Accès distant via WireGuard » ci-dessous).
+   Clés `MC_WG_PRIVATE_KEY`/`MC_WG_SERVER_PUBLIC_KEY` à copier depuis
+   `wg-secrets.local.md` (racine du repo, gitignoré — déjà généré). Le mot de passe
    Mission Control est celui déjà défini via
    `python3 server/auth.py set-password` — laisser vide uniquement si
    aucun mot de passe n'est configuré côté serveur.
