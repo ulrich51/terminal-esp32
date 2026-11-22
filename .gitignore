@@ -11,3 +11,8 @@
 # passe Mission Control saisis via `idf.py menuconfig` — jamais dans git.
 /firmware/sdkconfig
 /firmware/sdkconfig.old
+
+# Clés WireGuard + config serveur générées pour ce kiosk — jamais dans git
+# (même raison que sdkconfig : secrets en clair).
+/wg-secrets.local.md
+/setup-wg-kiosk.local.sh

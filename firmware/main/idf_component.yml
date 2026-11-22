@@ -9,3 +9,5 @@ dependencies:
   lvgl/lvgl:
     version: "9.5.0"
     public: true
+  trombik/esp_wireguard:
+    version: "^0.9.0"

@@ -5,6 +5,7 @@
 #include "bsp/display.h"
 #include "mc_client.h"
 #include "mc_ui.h"
+#include "mc_wg.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "mc_kiosk";
@@ -52,6 +53,13 @@ void app_main(void)
         bsp_display_unlock();
         ESP_LOGE(TAG, "Wi-Fi KO, arrêt du polling");
         return;
+    }
+
+    if (mc_wg_connect() != ESP_OK) {
+        bsp_display_lock(0);
+        mc_ui_show_error("Tunnel WireGuard KO — vérifier clés/endpoint (idf.py menuconfig).");
+        bsp_display_unlock();
+        ESP_LOGW(TAG, "WireGuard KO, tentative de polling direct malgré tout");
     }
 
     xTaskCreate(poll_task, "mc_poll", 8192, NULL, 5, NULL);

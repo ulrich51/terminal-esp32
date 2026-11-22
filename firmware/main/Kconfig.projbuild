@@ -13,15 +13,15 @@ menu "Mission Control Kiosk"
         default ""
 
     config MC_HOST
-        string "Hôte Mission Control (IP ou nom LAN)"
-        default "192.168.1.52"
+        string "Hôte Mission Control"
+        default "10.66.0.1"
         help
-            IP LAN de l'instance Mission Control à afficher. Doit être une
-            instance qui écoute sur l'interface LAN (0.0.0.0), pas
-            uniquement en loopback — voir AGENTS.md « Accès distant » :
-            sur AI-Tower, MC_HOST=127.0.0.1 côté service systemd (le LAN
-            direct ne passe pas, seul Tailscale est exposé). Cible par
-            défaut : le Mac (écoute déjà 0.0.0.0:8765 pour iPad/iPhone).
+            Côté tunnel WireGuard (MC_WG_ENABLE=y) : IP de la tour DANS le
+            tunnel (10.66.0.1, fixée côté serveur dans wg-kiosk.conf) — pas
+            l'IP publique ni l'IP LAN. Le trafic HTTP part en clair mais
+            voyage déjà chiffré par WireGuard, donc sans risque. Sans
+            tunnel (déploiement même LAN qu'une instance Mac) : IP LAN
+            classique de l'instance visée.
 
     config MC_PORT
         int "Port Mission Control"
@@ -43,5 +43,43 @@ menu "Mission Control Kiosk"
         int "Intervalle de rafraîchissement (secondes)"
         default 15
         range 5 300
+
+    config MC_WG_ENABLE
+        bool "Activer le tunnel WireGuard (accès distant)"
+        default y
+        help
+            Monte un tunnel WireGuard vers AI-Tower avant de parler à
+            Mission Control — nécessaire dès que le kiosk n'est pas sur le
+            même réseau que la tour. Désactiver uniquement pour un test LAN
+            direct (MC_HOST pointant alors sur une IP LAN classique).
+
+    config MC_WG_PRIVATE_KEY
+        string "Clé privée WireGuard de l'ESP32"
+        default ""
+        depends on MC_WG_ENABLE
+
+    config MC_WG_SERVER_PUBLIC_KEY
+        string "Clé publique WireGuard du serveur (AI-Tower)"
+        default ""
+        depends on MC_WG_ENABLE
+
+    config MC_WG_SERVER_ENDPOINT
+        string "Endpoint serveur (IP publique ou DDNS)"
+        default "176.133.212.31"
+        depends on MC_WG_ENABLE
+        help
+            IP publique de la box Internet du domicile (ou nom DDNS si
+            configuré un jour) — port-forward UDP 51820 requis vers AI-Tower
+            (192.168.1.52) sur cette box.
+
+    config MC_WG_SERVER_PORT
+        int "Port serveur WireGuard"
+        default 51820
+        depends on MC_WG_ENABLE
+
+    config MC_WG_LOCAL_IP
+        string "IP de l'ESP32 dans le tunnel"
+        default "10.66.0.2"
+        depends on MC_WG_ENABLE
 
 endmenu

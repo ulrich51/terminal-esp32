@@ -27,6 +27,12 @@ matériel physique est fait. Reste à faire à réception : voir
   - `main/mc_client.c` : Wi-Fi STA, `POST /api/login` (cookie de session,
     même flux qu'un iPad/iPhone sur le LAN — voir AGENTS.md « Accès
     distant »), `GET /api/kiosk/summary`, parsing `cJSON`.
+  - `main/mc_wg.c` : tunnel WireGuard vers AI-Tower (composant
+    `trombik/esp_wireguard`) — monté juste après le Wi-Fi, avant tout
+    appel `mc_client`. Sync l'horloge par SNTP d'abord (obligatoire pour
+    le handshake WireGuard). IP de l'ESP32 dans le tunnel : `10.66.0.2` ;
+    IP de la tour dans le tunnel : `10.66.0.1` (voir « Accès distant via
+    WireGuard » ci-dessous).
   - `main/mc_ui.c` : écran LVGL (palette reprise de `web/style.css`
     `:root` — fond `#05070a`, cyan `#22d3ee`, bordures `#2c3a4a`).
   - `main/Kconfig.projbuild` : tout le réglage spécifique au lieu de
@@ -51,17 +57,17 @@ matériel physique est fait. Reste à faire à réception : voir
    ```bash
    . ~/esp/esp-idf/export.sh
    ```
-3. **Configurer** (SSID Wi-Fi, mot de passe Wi-Fi, IP de l'instance
-   Mission Control à afficher, mot de passe Mission Control) :
+3. **Configurer** (SSID Wi-Fi, mot de passe Wi-Fi, clés WireGuard,
+   mot de passe Mission Control) :
    ```bash
    cd ~/projet/agents/mission-control-kiosk/firmware
    idf.py menuconfig
    # → Mission Control Kiosk  (tout en haut du menu principal)
    ```
-   Par défaut la cible est le Mac (`192.168.1.52` à ajuster — IP LAN du
-   Mac, pas celle de la tour : voir la note dans `main/Kconfig.projbuild`
-   sur `MC_HOST`, la tour n'écoute qu'en loopback+Tailscale, pas en LAN
-   direct). Le mot de passe Mission Control est celui déjà défini via
+   Par défaut la cible est AI-Tower via le tunnel WireGuard dédié
+   (`MC_HOST=10.66.0.1`, voir « Accès distant via WireGuard » ci-dessous
+   pour les clés à renseigner dans `MC_WG_PRIVATE_KEY`). Le mot de passe
+   Mission Control est celui déjà défini via
    `python3 server/auth.py set-password` — laisser vide uniquement si
    aucun mot de passe n'est configuré côté serveur.
 4. **Brancher le board en USB-C sur le port marqué "USB TO UART"** (pas
@@ -86,15 +92,41 @@ matériel physique est fait. Reste à faire à réception : voir
      depuis un Mac sur le même réseau pour isoler Wi-Fi vs backend vs
      mot de passe.
 
+## Accès distant via WireGuard
+
+Le kiosk peut être sur un réseau complètement différent de celui d'AI-Tower
+(cas prévu dès la conception : pas besoin que le kiosk soit sur le LAN
+domicile). Accès réalisé via un tunnel WireGuard **dédié** (pas le client
+Tailscale — pas de portage officiel pour ESP32 — mais le protocole
+WireGuard brut via le composant `trombik/esp_wireguard`), plutôt que
+d'exposer tout le dashboard publiquement :
+
+- Côté tour : service `wg-quick@wg-kiosk` (`/etc/wireguard/wg-kiosk.conf`,
+  port `51820/UDP`, voir `~/.claude/PORTS.md`), IP tunnel `10.66.0.1/24`,
+  règle DNAT `wg-kiosk → 127.0.0.1:8765` (le bind du service systemd
+  `mission-control` reste `127.0.0.1`, inchangé — pas de conflit avec
+  `tailscale serve` qui occupe déjà `100.125.66.50:8765`).
+- Côté ESP32 : IP tunnel `10.66.0.2/32`, clé publique/privée générées une
+  fois (voir menuconfig `MC_WG_*`), endpoint = IP publique de la box
+  domicile (`176.133.212.31` au moment de l'écriture — **peut changer**
+  si la box redémarre ; passer à un DDNS si le kiosk perd la connexion
+  après une coupure Internet prolongée).
+- Port-forward UDP `51820` → `192.168.1.52` (AI-Tower) requis sur la box
+  Internet du domicile — à faire manuellement sur l'interface de la box.
+- Une fois le tunnel up, `mc_client.c` parle en HTTP simple à
+  `10.66.0.1:8765` (chiffrement déjà assuré par WireGuard, pas de TLS
+  nécessaire en plus) — accès au dashboard complet, pas juste
+  `/api/kiosk/summary`.
+
 ## Hors scope (v1)
 
 - Pas de tactile exploité encore (GT911 déjà initialisé par le BSP,
   prêt pour un futur ajout — ex. taper une tuile pour voir plus de
   détail, ou déclencher un rescan).
 - Pas d'OTA (mise à jour par USB uniquement pour l'instant).
-- Pas de portage sur la tour (AI-Tower n'écoute qu'en loopback+Tailscale
-  sur son interface LAN ; pointer le kiosk dessus demanderait d'ouvrir
-  un bind LAN dédié côté service systemd, hors scope ici).
 - Pas de provisioning Wi-Fi à l'exécution (SmartConfig/BLE) — SSID/mdp
   fixés à la compilation via Kconfig, à changer avec un nouveau
   `idf.py menuconfig` + reflash si le réseau change.
+- Pas de DDNS configuré — l'endpoint WireGuard pointe sur l'IP publique
+  actuelle de la box, à mettre à jour (`idf.py menuconfig` + reflash) si
+  elle change et que le kiosk perd la connexion.
