@@ -52,6 +52,13 @@ matériel physique est fait. Reste à faire à réception : voir
 
 ## Jour J — à réception du board
 
+0. **Avant même de toucher au board** :
+   - Port-forward sur la box Internet du domicile : `UDP 28765` →
+     `192.168.1.52` (AI-Tower).
+   - Sur la tour (`ssh ulrich51@ai-tower`) : exécuter
+     `setup-wg-kiosk.local.sh` (racine de ce repo, gitignoré) — installe
+     WireGuard, monte le tunnel, configure le DNAT vers Mission Control.
+     Vérifier à la fin que `sudo wg show wg-kiosk` affiche bien le peer.
 1. **Finir l'install ESP-IDF** si pas déjà fait (voir ci-dessus).
 2. **Source l'environnement** dans le terminal :
    ```bash
@@ -82,16 +89,16 @@ matériel physique est fait. Reste à faire à réception : voir
    branché ; `Ctrl+]` pour quitter le monitor série.)
 6. **Vérifier** :
    - L'écran affiche "MISSION CONTROL" en cyan, puis bascule sur
-     "connecté" après le premier login+fetch (quelques secondes).
+     "connecté" après le Wi-Fi → sync horloge SNTP → tunnel WireGuard →
+     login → fetch (quelques secondes).
    - Les tuiles épinglées de Mission Control apparaissent avec leur
      statut (point vert ACTIF / jaune RALENTI / gris DORMANT).
    - Épingler/désépingler un projet dans le dashboard web doit se
      refléter sur l'écran au rafraîchissement suivant (15s par défaut,
      réglable via `MC_POLL_INTERVAL_SECONDS` dans le menuconfig).
    - Si l'écran affiche un message d'erreur rouge : vérifier dans l'ordre
-     Wi-Fi (SSID/mdp), puis `curl http://<MC_HOST>:8765/api/kiosk/summary`
-     depuis un Mac sur le même réseau pour isoler Wi-Fi vs backend vs
-     mot de passe.
+     Wi-Fi (SSID/mdp), puis le tunnel WireGuard (`sudo wg show wg-kiosk`
+     sur la tour doit montrer un handshake récent), puis le mot de passe.
 
 ## Accès distant via WireGuard
 
@@ -103,7 +110,7 @@ WireGuard brut via le composant `trombik/esp_wireguard`), plutôt que
 d'exposer tout le dashboard publiquement :
 
 - Côté tour : service `wg-quick@wg-kiosk` (`/etc/wireguard/wg-kiosk.conf`,
-  port `51820/UDP`, voir `~/.claude/PORTS.md`), IP tunnel `10.66.0.1/24`,
+  port `28765/UDP`, voir `~/.claude/PORTS.md`), IP tunnel `10.66.0.1/24`,
   règle DNAT `wg-kiosk → 127.0.0.1:8765` (le bind du service systemd
   `mission-control` reste `127.0.0.1`, inchangé — pas de conflit avec
   `tailscale serve` qui occupe déjà `100.125.66.50:8765`).
@@ -112,7 +119,7 @@ d'exposer tout le dashboard publiquement :
   domicile (`176.133.212.31` au moment de l'écriture — **peut changer**
   si la box redémarre ; passer à un DDNS si le kiosk perd la connexion
   après une coupure Internet prolongée).
-- Port-forward UDP `51820` → `192.168.1.52` (AI-Tower) requis sur la box
+- Port-forward UDP `28765` → `192.168.1.52` (AI-Tower) requis sur la box
   Internet du domicile — à faire manuellement sur l'interface de la box.
 - Une fois le tunnel up, `mc_client.c` parle en HTTP simple à
   `10.66.0.1:8765` (chiffrement déjà assuré par WireGuard, pas de TLS

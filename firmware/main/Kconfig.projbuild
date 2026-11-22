@@ -69,12 +69,13 @@ menu "Mission Control Kiosk"
         depends on MC_WG_ENABLE
         help
             IP publique de la box Internet du domicile (ou nom DDNS si
-            configuré un jour) — port-forward UDP 51820 requis vers AI-Tower
-            (192.168.1.52) sur cette box.
+            configuré un jour) — port-forward UDP 28765 requis vers AI-Tower
+            (192.168.1.52) sur cette box (plage autorisée par la box :
+            24576-32767, port standard WireGuard 51820 hors plage).
 
     config MC_WG_SERVER_PORT
         int "Port serveur WireGuard"
-        default 51820
+        default 28765
         depends on MC_WG_ENABLE
 
     config MC_WG_LOCAL_IP
