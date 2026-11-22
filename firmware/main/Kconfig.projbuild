@@ -1,0 +1,47 @@
+menu "Mission Control Kiosk"
+
+    config MC_WIFI_SSID
+        string "SSID Wi-Fi"
+        default "changeme"
+        help
+            Réseau Wi-Fi 2.4 GHz sur lequel se trouve l'instance Mission
+            Control à interroger (Mac ou AI-Tower). Le module radio du
+            86 Box ESP32-S3 est 2.4 GHz uniquement — pas de bande 5 GHz.
+
+    config MC_WIFI_PASSWORD
+        string "Mot de passe Wi-Fi"
+        default ""
+
+    config MC_HOST
+        string "Hôte Mission Control (IP ou nom LAN)"
+        default "192.168.1.52"
+        help
+            IP LAN de l'instance Mission Control à afficher. Doit être une
+            instance qui écoute sur l'interface LAN (0.0.0.0), pas
+            uniquement en loopback — voir AGENTS.md « Accès distant » :
+            sur AI-Tower, MC_HOST=127.0.0.1 côté service systemd (le LAN
+            direct ne passe pas, seul Tailscale est exposé). Cible par
+            défaut : le Mac (écoute déjà 0.0.0.0:8765 pour iPad/iPhone).
+
+    config MC_PORT
+        int "Port Mission Control"
+        default 8765
+
+    config MC_LOGIN_PASSWORD
+        string "Mot de passe Mission Control (accès distant)"
+        default ""
+        help
+            Le serveur traite toute requête non-loopback comme distante
+            (server/auth.py) : il faut se logger via POST /api/login pour
+            obtenir le cookie de session, exactement comme un iPad/iPhone
+            sur le LAN. Laisser vide si aucun mot de passe n'est configuré
+            côté serveur (python3 server/auth.py set-password) — dans ce
+            cas le polling échouera avec un message explicite au lieu de
+            rester silencieux.
+
+    config MC_POLL_INTERVAL_SECONDS
+        int "Intervalle de rafraîchissement (secondes)"
+        default 15
+        range 5 300
+
+endmenu

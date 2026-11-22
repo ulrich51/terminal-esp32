@@ -1,0 +1,13 @@
+# Clone de référence Waveshare (BSP, schémas, exemples) — pas notre code,
+# à re-cloner si besoin plutôt que de le committer ici.
+/vendor-ws/
+
+# Build ESP-IDF
+/firmware/build/
+/firmware/managed_components/
+/firmware/dependencies.lock
+
+# sdkconfig généré contient en clair le mot de passe Wi-Fi et le mot de
+# passe Mission Control saisis via `idf.py menuconfig` — jamais dans git.
+/firmware/sdkconfig
+/firmware/sdkconfig.old

@@ -1,0 +1,11 @@
+## IDF Component Manager Manifest File
+# Mêmes versions que ESP32-S3-Touch-LCD-4B/examples/esp-idf/02_lvgl_demo_v9
+# (validées build par la CI Waveshare avec ESP-IDF v5.5.5 / v6.0.2 pour cet
+# écran ST7701 + tactile GT911 précis) — ne pas monter de version sans
+# revérifier contre ce même exemple.
+dependencies:
+  waveshare/esp32_s3_touch_lcd_4b:
+    version: "2.0.0"
+  lvgl/lvgl:
+    version: "9.5.0"
+    public: true
