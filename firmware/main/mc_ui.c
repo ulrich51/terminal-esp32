@@ -14,8 +14,13 @@
 #define COLOR_RALENTI lv_color_hex(0xfacc15)
 #define COLOR_DORMANT lv_color_hex(0x64748b)
 
+#define COLOR_SUN lv_color_hex(0xfacc15)
+#define COLOR_CLOUD lv_color_hex(0x8a94a6)
+#define COLOR_RAIN lv_color_hex(0x38bdf8)
+
 static lv_obj_t *s_title_label;
 static lv_obj_t *s_status_label;
+static lv_obj_t *s_widgets_row;
 static lv_obj_t *s_grid;
 static lv_obj_t *s_footer_label;
 static lv_obj_t *s_error_banner;
@@ -57,6 +62,16 @@ void mc_ui_build(void)
     lv_label_set_text(s_status_label, "connexion...");
     lv_obj_set_style_text_color(s_status_label, COLOR_TEXT, 0);
     lv_obj_set_style_text_font(s_status_label, &lv_font_montserrat_14, 0);
+
+    // Ligne des widgets dédiés kiosk (ex. météo) — vide/masquée tant
+    // qu'aucun widget n'est activé dans TERMINAL ESP32.
+    s_widgets_row = lv_obj_create(scr);
+    lv_obj_remove_style_all(s_widgets_row);
+    lv_obj_set_size(s_widgets_row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(s_widgets_row, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_top(s_widgets_row, 8, 0);
+    lv_obj_set_style_pad_gap(s_widgets_row, 10, 0);
+    lv_obj_add_flag(s_widgets_row, LV_OBJ_FLAG_HIDDEN);
 
     // Grille des tuiles épinglées, même esprit que .master-tile.
     s_grid = lv_obj_create(scr);
@@ -114,10 +129,101 @@ static lv_obj_t *make_tile(lv_obj_t *parent, const mc_pinned_tile_t *tile)
     return card;
 }
 
+// Icône météo dessinée à la main (cercle soleil + rectangle nuage + traits
+// de pluie) — pas d'image/police d'icônes embarquée, cohérent avec le
+// reste du firmware (pas de dépendance ajoutée pour ça).
+static void draw_weather_icon(lv_obj_t *parent, const char *icon)
+{
+    bool has_sun = (strcmp(icon, "sun") == 0 || strcmp(icon, "sun-cloud") == 0);
+    bool has_cloud = (strcmp(icon, "sun-cloud") == 0 || strcmp(icon, "cloud") == 0 ||
+                       strcmp(icon, "rain-light") == 0 || strcmp(icon, "rain-heavy") == 0);
+    bool has_rain = (strcmp(icon, "rain-light") == 0 || strcmp(icon, "rain-heavy") == 0);
+    int rain_lines = strcmp(icon, "rain-heavy") == 0 ? 3 : 1;
+
+    lv_obj_t *box = lv_obj_create(parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, 44, 44);
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+
+    if (has_sun) {
+        lv_obj_t *sun = lv_obj_create(box);
+        lv_obj_remove_style_all(sun);
+        lv_obj_set_size(sun, has_cloud ? 20 : 30, has_cloud ? 20 : 30);
+        lv_obj_set_style_radius(sun, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(sun, COLOR_SUN, 0);
+        lv_obj_set_style_bg_opa(sun, LV_OPA_COVER, 0);
+        lv_obj_align(sun, has_cloud ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_CENTER, 0, 0);
+    }
+    if (has_cloud) {
+        lv_obj_t *cloud = lv_obj_create(box);
+        lv_obj_remove_style_all(cloud);
+        lv_obj_set_size(cloud, 36, 20);
+        lv_obj_set_style_radius(cloud, 10, 0);
+        lv_obj_set_style_bg_color(cloud, COLOR_CLOUD, 0);
+        lv_obj_set_style_bg_opa(cloud, LV_OPA_COVER, 0);
+        lv_obj_align(cloud, has_rain ? LV_ALIGN_TOP_LEFT : LV_ALIGN_BOTTOM_LEFT, 0, has_rain ? 2 : 0);
+    }
+    if (has_rain) {
+        for (int i = 0; i < rain_lines; i++) {
+            lv_obj_t *drop = lv_obj_create(box);
+            lv_obj_remove_style_all(drop);
+            lv_obj_set_size(drop, 2, 10);
+            lv_obj_set_style_bg_color(drop, COLOR_RAIN, 0);
+            lv_obj_set_style_bg_opa(drop, LV_OPA_COVER, 0);
+            lv_obj_align(drop, LV_ALIGN_BOTTOM_LEFT, 6 + i * 10, 0);
+        }
+    }
+}
+
+static void make_weather_widget(lv_obj_t *parent, const mc_summary_t *summary)
+{
+    lv_obj_t *card = lv_obj_create(parent);
+    lv_obj_set_size(card, 180, 60);
+    lv_obj_set_style_bg_color(card, COLOR_PANEL, 0);
+    lv_obj_set_style_border_color(card, COLOR_BORDER, 0);
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_radius(card, 6, 0);
+    lv_obj_set_style_pad_all(card, 8, 0);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_gap(card, 10, 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+
+    draw_weather_icon(card, summary->widget_weather_icon);
+
+    lv_obj_t *text_col = lv_obj_create(card);
+    lv_obj_remove_style_all(text_col);
+    lv_obj_set_size(text_col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(text_col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_clear_flag(text_col, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *temp = lv_label_create(text_col);
+    char temp_text[16];
+    snprintf(temp_text, sizeof(temp_text), "%d°C", summary->widget_weather_temp);
+    lv_label_set_text(temp, temp_text);
+    lv_obj_set_style_text_color(temp, COLOR_TEXT, 0);
+    lv_obj_set_style_text_font(temp, &lv_font_montserrat_24, 0);
+
+    if (summary->widget_weather_city[0]) {
+        lv_obj_t *city = lv_label_create(text_col);
+        lv_label_set_text(city, summary->widget_weather_city);
+        lv_obj_set_style_text_color(city, COLOR_CYAN, 0);
+        lv_obj_set_style_text_font(city, &lv_font_montserrat_14, 0);
+    }
+}
+
 void mc_ui_update(const mc_summary_t *summary)
 {
     lv_obj_add_flag(s_error_banner, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(s_status_label, "connecté");
+
+    lv_obj_clean(s_widgets_row);
+    if (summary->widget_weather_present) {
+        make_weather_widget(s_widgets_row, summary);
+        lv_obj_clear_flag(s_widgets_row, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_widgets_row, LV_OBJ_FLAG_HIDDEN);
+    }
 
     lv_obj_clean(s_grid);
     for (int i = 0; i < summary->pinned_count; i++) {

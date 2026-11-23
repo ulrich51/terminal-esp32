@@ -34,7 +34,16 @@ matériel physique est fait. Reste à faire à réception : voir
     IP de la tour dans le tunnel : `10.66.0.1` (voir « Accès distant via
     WireGuard » ci-dessous).
   - `main/mc_ui.c` : écran LVGL (palette reprise de `web/style.css`
-    `:root` — fond `#05070a`, cyan `#22d3ee`, bordures `#2c3a4a`).
+    `:root` — fond `#05070a`, cyan `#22d3ee`, bordures `#2c3a4a`). Entre
+    la topbar et la grille des tuiles épinglées : une ligne de widgets
+    dédiés kiosk (masquée si aucun n'est activé), alimentée par la clé
+    `"widgets"` de `/api/kiosk/summary` — v1 : météo (icône dessinée à
+    la main en primitives LVGL, pas d'image/police embarquée), activable
+    depuis la tuile TERMINAL ESP32 du dashboard web (page
+    `web/terminal-esp32.html`, côté `mission-control`). Le catalogue de
+    widgets et leur sélection vivent entièrement côté serveur
+    (`data/kiosk-widgets.json`) — ce firmware se contente de rendre ce
+    que `"widgets"` contient, sans connaître le catalogue à l'avance.
   - `main/Kconfig.projbuild` : tout le réglage spécifique au lieu de
     déploiement (SSID Wi-Fi, hôte Mission Control, mot de passe) est
     centralisé ici, à renseigner via `idf.py menuconfig` — rien en dur

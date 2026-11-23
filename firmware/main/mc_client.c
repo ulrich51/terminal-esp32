@@ -206,6 +206,22 @@ static esp_err_t do_fetch_summary(mc_summary_t *out, int *out_status)
         out->pinned_count = i;
     }
 
+    cJSON *widgets = cJSON_GetObjectItem(root, "widgets");
+    if (cJSON_IsArray(widgets)) {
+        cJSON *item;
+        cJSON_ArrayForEach(item, widgets) {
+            cJSON *type = cJSON_GetObjectItem(item, "type");
+            if (!cJSON_IsString(type) || strcmp(type->valuestring, "weather") != 0) continue;
+            cJSON *city = cJSON_GetObjectItem(item, "city");
+            cJSON *temp = cJSON_GetObjectItem(item, "temp");
+            cJSON *icon = cJSON_GetObjectItem(item, "icon");
+            if (cJSON_IsString(city)) strlcpy(out->widget_weather_city, city->valuestring, sizeof(out->widget_weather_city));
+            if (cJSON_IsNumber(temp)) out->widget_weather_temp = temp->valueint;
+            if (cJSON_IsString(icon)) strlcpy(out->widget_weather_icon, icon->valuestring, sizeof(out->widget_weather_icon));
+            out->widget_weather_present = true;
+        }
+    }
+
     cJSON_Delete(root);
     return ESP_OK;
 }

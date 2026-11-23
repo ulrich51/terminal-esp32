@@ -23,6 +23,13 @@ typedef struct {
     int pinned_count;
     mc_pinned_tile_t pinned[MC_MAX_PINNED];
     char generated_at[24];
+
+    // Widget météo, optionnel (dépend du catalogue activé côté serveur
+    // dans TERMINAL ESP32 — voir "widgets" dans /api/kiosk/summary).
+    bool widget_weather_present;
+    char widget_weather_city[32];
+    int widget_weather_temp;
+    char widget_weather_icon[16]; // "sun" | "sun-cloud" | "cloud" | "rain-light" | "rain-heavy"
 } mc_summary_t;
 
 // Initialise Wi-Fi (STA) à partir de Kconfig et bloque jusqu'à connexion
