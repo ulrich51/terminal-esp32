@@ -161,9 +161,9 @@ void mc_ui_build(void (*on_rescan)(void))
     lv_obj_set_style_pad_top(s_grid, 10, 0);
     lv_obj_set_style_pad_gap(s_grid, 10, 0);
 
-    // Pied de page : compteurs globaux + horodatage du dernier rafraîchissement.
+    // Pied de page : version du firmware (permet de vérifier une MAJ OTA).
     s_footer_label = lv_label_create(scr);
-    lv_label_set_text(s_footer_label, "");
+    lv_label_set_text_fmt(s_footer_label, "v%s", esp_app_get_description()->version);
     lv_obj_set_style_text_color(s_footer_label, COLOR_TEXT, 0);
     lv_obj_set_style_text_font(s_footer_label, &lv_font_montserrat_14, 0);
 
@@ -328,13 +328,6 @@ void mc_ui_update(const mc_summary_t *summary)
         }
     }
 
-    char footer[200];
-    snprintf(footer, sizeof(footer),
-             "%d projets · ACTIF %d · RALENTI %d · DORMANT %d · GitHub Radar %d suivis · %s · v%s",
-             summary->project_count, summary->status_actif, summary->status_ralenti,
-             summary->status_dormant, summary->github_radar_watching, summary->generated_at,
-             esp_app_get_description()->version);
-    lv_label_set_text(s_footer_label, footer);
 }
 
 void mc_ui_show_error(const char *message)

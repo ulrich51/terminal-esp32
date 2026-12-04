@@ -5,15 +5,15 @@ Firmware ESP-IDF pour afficher un résumé live de Mission Control
 boîtier 86 Box ESP32-S3 de Waveshare. Pas un portage du dashboard web
 (Chromium est hors de portée d'un microcontrôleur) : une UI LVGL native
 qui interroge un endpoint JSON compact (`/api/kiosk/summary`) et affiche
-les tuiles choisies pour le kiosk + compteurs de statut, dans la même
+les tuiles choisies pour le kiosk (pied de page : version firmware), dans la même
 palette noir/cyan que le dashboard.
 
 ## État
 
-Version 1.1.0 flashée le 2026-12-04 : boot, Wi-Fi, tunnel WireGuard et
-login vérifiés sur le board. Tactile et mise à jour OTA ajoutés, **pas
-encore testés de bout en bout** (le côté serveur doit être déployé sur
-AI-Tower).
+Version 1.1.2 sur le board (2026-12-04), installée par OTA depuis la 1.1.1 :
+téléchargement via le tunnel, redémarrage et validation vérifiés au log
+série. Les taps (détail, rescan) remontent bien au firmware. Le rollback
+n'a pas été testé.
 
 ## Ce que contient le projet
 
