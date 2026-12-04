@@ -29,13 +29,17 @@ CONFIG_LV_FONT_MONTSERRAT_16=y
 CONFIG_LV_FONT_MONTSERRAT_20=y
 CONFIG_LV_FONT_MONTSERRAT_24=y
 CONFIG_LV_FONT_MONTSERRAT_32=y
+CONFIG_LV_FONT_MONTSERRAT_48=y
 CONFIG_LV_USE_FONT_COMPRESSED=y
 CONFIG_LV_TXT_BREAK_CHARS=" ,.;:-_"
 CONFIG_LV_USE_SYSMON=y
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y
 
 # Wi-Fi / HTTP client — tuile kiosk Mission Control.
-CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
+# Portail captif : les navigateurs envoient des en-têtes longs.
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_LV_USE_QRCODE=y
 CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=n
 
 # Sans bridge/PPP, ESP-IDF (lwipopts.h) met LWIP_ESP_NETIF_DATA=0 : son
@@ -51,6 +55,9 @@ CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=n
 # cast sauvage. Sans ce flag, le kiosk crashe en boucle dès qu'il essaie
 # de monter le tunnel WireGuard.
 CONFIG_LWIP_PPP_SUPPORT=y
+
+# Heure : trois serveurs NTP, bascule si le premier ne répond pas.
+CONFIG_LWIP_SNTP_MAX_SERVERS=3
 
 # OTA : retour automatique à l'image précédente si la nouvelle ne réussit pas
 # un premier fetch (voir mc_ota_mark_valid).

@@ -1,12 +1,13 @@
 #pragma once
 
+#include "lvgl.h"
 #include "mc_client.h"
 
-// Construit l'écran kiosk sur l'écran LVGL actif. À appeler une fois après
-// bsp_display_start(), sous bsp_display_lock().
+// Construit l'application Mission Control dans la page fournie. À appeler
+// une fois, sous bsp_display_lock().
 // on_rescan est appelé depuis la tâche LVGL au tap sur le bouton rescan :
 // il doit seulement signaler la demande, jamais faire de réseau.
-void mc_ui_build(void (*on_rescan)(void));
+void mc_ui_build(lv_obj_t *page, void (*on_rescan)(void), void (*on_weather)(void));
 
 // Met à jour les widgets avec les dernières données reçues. Thread-safe
 // via bsp_display_lock côté appelant (mc_ui.c ne verrouille pas lui-même).

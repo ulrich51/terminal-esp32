@@ -38,9 +38,29 @@ typedef struct {
     char widget_weather_icon[16]; // "sun" | "sun-cloud" | "cloud" | "rain-light" | "rain-heavy"
 } mc_summary_t;
 
-// Initialise Wi-Fi (STA) à partir de Kconfig et bloque jusqu'à connexion
-// ou échec définitif. Appelé une fois depuis app_main avant toute requête.
-esp_err_t mc_wifi_start(void);
+#define MC_HOURS 24
+
+typedef struct {
+    char hour[14]; // "YYYY-MM-DDTHH", heure locale du lieu
+    bool has_temp;
+    int temp;
+    int precipitation; // probabilité en %, 0 si inconnue
+    char icon[16];
+} mc_hour_t;
+
+typedef struct {
+    bool stale; // le serveur n'a pas pu actualiser
+    char city[48];
+    char country[48];
+    bool has_temp;
+    int temp;
+    char icon[16];
+    int hour_count;
+    mc_hour_t hours[MC_HOURS];
+} mc_weather_t;
+
+// GET /api/weather (prévision horaire du dashboard). Tâche de polling seulement.
+esp_err_t mc_fetch_weather(mc_weather_t *out);
 
 // POST /api/login avec le mot de passe Kconfig, conserve le cookie de
 // session en mémoire pour les requêtes suivantes. À refaire si une requête

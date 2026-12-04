@@ -5,30 +5,35 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mc_wg.h"
+#include "svc_rtc.h"
+#include "svc_settings.h"
 
 static const char *TAG = "mc_wg";
 static wireguard_ctx_t s_wg_ctx;
 
 // esp_wireguard a besoin d'une horloge correcte pour valider le handshake
-// (il ne la synchronise pas lui-même) — attente bloquante, raisonnable au
-// boot puisque le Wi-Fi est déjà up à ce stade.
+// (il ne la synchronise pas lui-même). La RTC suffit si le réseau NTP ne
+// répond pas ou si l'heure automatique est désactivée ; sinon
+// ESP_ERR_NOT_FINISHED demande un nouvel essai.
 static esp_err_t sync_time(void)
 {
-    esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-    esp_netif_sntp_init(&config);
-    esp_err_t err = esp_netif_sntp_sync_wait(pdMS_TO_TICKS(10000));
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "SNTP sync échouée (%s) — le handshake WireGuard va probablement échouer", esp_err_to_name(err));
+    if (!settings_time_auto() && svc_rtc_time_valid()) return ESP_OK;
+    if (svc_rtc_sntp_start() == ESP_OK &&
+        esp_netif_sntp_sync_wait(pdMS_TO_TICKS(10000)) == ESP_OK) {
+        // RTC non réglée et heure manuelle choisie : une seule synchro.
+        if (!settings_time_auto()) svc_rtc_sntp_stop();
+        return ESP_OK;
     }
-    return err;
+    ESP_LOGW(TAG, "Synchro SNTP sans réponse");
+    return svc_rtc_time_valid() ? ESP_OK : ESP_ERR_NOT_FINISHED;
 }
 
 esp_err_t mc_wg_connect(void)
 {
-#if !CONFIG_MC_WG_ENABLE
-    return ESP_OK;
-#else
     esp_err_t err = sync_time();
+#if !CONFIG_MC_WG_ENABLE
+    return err;
+#else
     if (err != ESP_OK) {
         return err;
     }

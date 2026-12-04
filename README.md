@@ -1,4 +1,4 @@
-# Mission Control Kiosk — Waveshare ESP32-S3-Touch-LCD-4B
+# Terminal Mission Control — Waveshare ESP32-S3-Touch-LCD-4B
 
 Firmware ESP-IDF pour afficher un résumé live de Mission Control
 (`~/projet/agents/mission-control`) sur l'écran tactile 4" 480×480 du
@@ -10,10 +10,47 @@ palette noir/cyan que le dashboard.
 
 ## État
 
-Version 1.1.2 sur le board (2026-12-04), installée par OTA depuis la 1.1.1 :
-téléchargement via le tunnel, redémarrage et validation vérifiés au log
-série. Les taps (détail, rescan) remontent bien au firmware. Le rollback
-n'a pas été testé.
+Version 1.2.0 : interface à tuiles et applications (voir ci-dessous).
+Flashée en USB le 2026-12-04 ; démarrage, tunnel, login et réception de la
+météo vérifiés au log série. Sortie haut-parleur : mesure par les micros peu
+concluante, audibilité à confirmer à l'oreille. Le rendu des écrans reste à
+valider sur la carte. La dernière version publiée par OTA est la 1.1.2. Le
+rollback n'a pas été testé.
+
+## Applications
+
+Accueil façon smartphone, 4 tuiles par écran, au style de Mission Control
+(équerres cyan, anneaux animés, logo). Barre d'état tactile : météo (ouvre la
+prévision), Wi-Fi/batterie (ouvre la config Wi-Fi), heure (ouvre le réglage de
+l'heure).
+
+- **Mission Control** : résumé live des projets (le kiosk d'origine).
+- **Horloge** : heure et date, tenues par la RTC (UTC). Fuseau Europe/Paris.
+- **NTP** : `fr.pool.ntp.org`, `time.cloudflare.com` puis `pool.ntp.org` ;
+  resynchronisation toutes les heures, recopiée dans la RTC. La page Date et
+  heure affiche la dernière synchro.
+- **Date et heure** (heure de l'en-tête, ou bouton de l'horloge) : heure
+  automatique par SNTP (activée par défaut) ou saisie manuelle écrite dans la
+  RTC. Une heure fausse peut bloquer le tunnel WireGuard.
+- **Météo** (température de l'en-tête ou widget Mission Control) : conditions
+  actuelles et prévision horaire depuis l'heure courante, via
+  `GET /api/weather` de Mission Control, actualisée toutes les 10 minutes et à
+  l'ouverture.
+- **Réglages** :
+  - *Wi-Fi* (2,4 GHz) : scan (SSID, RSSI, canal, sécurité), connexion au
+    clavier tactile, état et MAC. « Hotspot + QR » ouvre un point d'accès
+    WPA2 (mot de passe aléatoire) avec portail captif sur
+    `http://192.168.4.1`. L'enregistrement (NVS) redémarre le terminal.
+  - *Audio* : volume 0-100 par pas de 5 (NVS), musique de test (volume
+    ajustable pendant la lecture), test micro (4 s d'enregistrement puis
+    réécoute amplifiée).
+  - *Affichage* : luminosité 10-100 % (NVS).
+  - *Alimentation* : tension, pourcentage, état de charge (AXP2101),
+    température CPU.
+  - *À propos* : « Firmware Nico », versions, MAC, flash, PSRAM, écran, puces I2C détectées.
+
+Libellés sans accents : les polices Montserrat intégrées à LVGL ne les ont
+pas.
 
 ## Ce que contient le projet
 
@@ -27,7 +64,14 @@ n'a pas été testé.
   Waveshare `02_lvgl_demo_v9`. Le composant BSP managé
   `waveshare/esp32_s3_touch_lcd_4b` 2.0.0 gère l'init ST7701 (RGB), GT911
   (tactile I2C), TCA9554 (expander) et AXP2101 (PMIC).
-  - `main/mc_client.c` : Wi-Fi STA, `POST /api/login` (cookie de session),
+  - `main/svc_*.c` : services matériels (réglages NVS, Wi-Fi, hotspot,
+    RTC, alimentation, audio, I2C).
+  - `main/app_*.c`, `main/ui_theme.c` : shell à tuiles, horloge, heure,
+    météo, réglages.
+  - `main/ui_assets.c` : anneaux, logo et emojis météo, générés par
+    `python3 scripts/gen-assets.py <chemin de mission-control>` (macOS,
+    Pillow).
+  - `main/mc_client.c` : `POST /api/login` (cookie de session),
     `GET /api/kiosk/summary`, parsing `cJSON`.
   - `main/mc_wg.c` : tunnel WireGuard vers AI-Tower (composant
     `trombik/esp_wireguard`), monté juste après le Wi-Fi. L'horloge est
@@ -35,7 +79,7 @@ n'a pas été testé.
   - `main/mc_ui.c` : écran LVGL (palette reprise de `web/style.css`). Entre
     la topbar et la grille des tuiles : une ligne de widgets (masquée si
     aucun n'est actif), alimentée par la clé `"widgets"` du payload — v1 :
-    météo, icône dessinée en primitives LVGL. Le catalogue et la sélection
+    météo, avec les mêmes emojis que le dashboard. Le catalogue et la sélection
     des widgets vivent côté serveur (`data/kiosk-widgets.json`, page
     `web/terminal-esp32.html`).
   - `main/Kconfig.projbuild` : réglages propres au déploiement (Wi-Fi, hôte,
@@ -50,7 +94,7 @@ n'a pas été testé.
 
 - Toucher une tuile : vue détail (description, dernier commit). Toucher à
   nouveau pour fermer.
-- Bouton rafraîchir (barre du haut) : lance un rescan Mission Control
+- Bouton rafraîchir (haut de la page Mission Control) : lance un rescan Mission Control
   (`POST /api/rescan`) puis recharge l'écran.
 
 Les polices LVGL embarquées n'ont pas les accents : le serveur envoie les
@@ -90,7 +134,8 @@ idf.py -B build-ota -p /dev/cu.usbmodem* build flash monitor   # Ctrl+] pour qui
 
 ## Configuration (`idf.py menuconfig`)
 
-- Wi-Fi : SSID et mot de passe (2,4 GHz uniquement).
+- Wi-Fi : SSID et mot de passe par défaut, utilisés tant que rien n'est
+  enregistré depuis l'écran Réglages.
 - `MC_HOST` : `10.66.0.1`, l'IP de la tour **dans le tunnel** — jamais son
   IP LAN, rien n'y écoute.
 - `MC_WG_PRIVATE_KEY` / `MC_WG_SERVER_PUBLIC_KEY` : voir
@@ -154,11 +199,12 @@ d'exposer tout le dashboard publiquement :
   nécessaire en plus) — accès au dashboard complet, pas juste
   `/api/kiosk/summary`.
 
-## Hors scope (v1)
+## Hors scope
 
-- Pas de provisioning Wi-Fi à l'exécution (SmartConfig/BLE) — SSID/mdp
-  fixés à la compilation via Kconfig, à changer avec un nouveau
-  `idf.py menuconfig` + reflash si le réseau change.
+- Annulation d'écho (AEC) : non implémentée, elle demande le composant
+  `espressif/esp-sr`. Pas d'assistant vocal.
+- IMU QMI8658 et boutons PWR/BOOT : pas de fonction associée.
+- Réseaux Wi-Fi WEP, WPA (première version) et d'entreprise (802.1X).
 - Pas de DDNS configuré — l'endpoint WireGuard pointe sur l'IP publique
   actuelle de la box, à mettre à jour (`idf.py menuconfig` + reflash) si
   elle change et que le kiosk perd la connexion.

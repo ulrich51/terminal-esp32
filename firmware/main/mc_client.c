@@ -1,22 +1,13 @@
 #include <string.h>
-#include "esp_wifi.h"
-#include "esp_event.h"
-#include "esp_netif.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
-#include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/event_groups.h"
 #include "freertos/task.h"
 #include "cJSON.h"
 #include "sdkconfig.h"
 #include "mc_client.h"
 
 static const char *TAG = "mc_client";
-
-static EventGroupHandle_t s_wifi_eg;
-#define WIFI_CONNECTED_BIT BIT0
-#define WIFI_FAIL_BIT BIT1
 
 // Cookie de session "mc_auth=<expiry>.<sig>" renvoyé par /api/login (voir
 // server/auth.py côté Mission Control) — réutilisé tel quel sur chaque GET,
@@ -31,52 +22,6 @@ static char s_cookie[96] = {0};
 #define MC_HTTP_BUF_SIZE 16384
 static char s_http_buf[MC_HTTP_BUF_SIZE];
 static int s_http_len;
-
-static void wifi_event_handler(void *arg, esp_event_base_t event_base,
-                                int32_t event_id, void *event_data)
-{
-    if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
-    } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
-        ESP_LOGW(TAG, "Wi-Fi déconnecté, nouvelle tentative");
-        esp_wifi_connect();
-    } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
-        xEventGroupSetBits(s_wifi_eg, WIFI_CONNECTED_BIT);
-    }
-}
-
-esp_err_t mc_wifi_start(void)
-{
-    ESP_ERROR_CHECK(nvs_flash_init());
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_create_default_wifi_sta();
-
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&cfg));
-
-    s_wifi_eg = xEventGroupCreate();
-    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL));
-    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event_handler, NULL));
-
-    wifi_config_t wifi_config = {0};
-    strlcpy((char *)wifi_config.sta.ssid, CONFIG_MC_WIFI_SSID, sizeof(wifi_config.sta.ssid));
-    strlcpy((char *)wifi_config.sta.password, CONFIG_MC_WIFI_PASSWORD, sizeof(wifi_config.sta.password));
-    wifi_config.sta.threshold.authmode = strlen(CONFIG_MC_WIFI_PASSWORD) ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
-
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
-    ESP_ERROR_CHECK(esp_wifi_start());
-
-    ESP_LOGI(TAG, "Connexion à %s...", CONFIG_MC_WIFI_SSID);
-    EventBits_t bits = xEventGroupWaitBits(s_wifi_eg, WIFI_CONNECTED_BIT, pdFALSE, pdFALSE, pdMS_TO_TICKS(20000));
-    if (!(bits & WIFI_CONNECTED_BIT)) {
-        ESP_LOGE(TAG, "Wi-Fi non connecté après 20s");
-        return ESP_FAIL;
-    }
-    ESP_LOGI(TAG, "Wi-Fi connecté");
-    return ESP_OK;
-}
 
 static esp_err_t http_event_handler(esp_http_client_event_t *evt)
 {
@@ -307,4 +252,57 @@ esp_err_t mc_rescan(void)
         if (done) return ESP_OK;
     }
     return ESP_ERR_TIMEOUT;
+}
+
+static bool read_int(const cJSON *obj, const char *key, int *out)
+{
+    const cJSON *v = cJSON_GetObjectItem(obj, key);
+    if (!cJSON_IsNumber(v)) return false;
+    *out = v->valueint;
+    return true;
+}
+
+esp_err_t mc_fetch_weather(mc_weather_t *out)
+{
+    int status = 0;
+    esp_err_t err = simple_request(HTTP_METHOD_GET, "/api/weather", &status);
+    if (err == ESP_OK && status == 401 && mc_login() == ESP_OK) {
+        err = simple_request(HTTP_METHOD_GET, "/api/weather", &status);
+    }
+    if (err != ESP_OK) return err;
+    if (status != 200) {
+        ESP_LOGW(TAG, "GET /api/weather: HTTP %d", status);
+        return ESP_FAIL;
+    }
+
+    cJSON *root = cJSON_Parse(s_http_buf);
+    const cJSON *current = cJSON_GetObjectItem(root, "current");
+    const cJSON *hourly = cJSON_GetObjectItem(root, "hourly");
+    if (!cJSON_IsObject(current) || !cJSON_IsArray(hourly)) {
+        ESP_LOGW(TAG, "Météo indisponible dans la réponse");
+        cJSON_Delete(root);
+        return ESP_FAIL;
+    }
+
+    memset(out, 0, sizeof(*out));
+    out->stale = cJSON_IsTrue(cJSON_GetObjectItem(root, "stale"));
+    const cJSON *location = cJSON_GetObjectItem(root, "location");
+    copy_string(location, "city", out->city, sizeof(out->city));
+    copy_string(location, "country", out->country, sizeof(out->country));
+    out->has_temp = read_int(current, "temp", &out->temp);
+    copy_string(current, "icon", out->icon, sizeof(out->icon));
+
+    const cJSON *item;
+    cJSON_ArrayForEach(item, hourly) {
+        if (out->hour_count >= MC_HOURS) break;
+        mc_hour_t *h = &out->hours[out->hour_count++];
+        copy_string(item, "time", h->hour, sizeof(h->hour));
+        h->has_temp = read_int(item, "temp", &h->temp);
+        read_int(item, "precipitation_probability", &h->precipitation);
+        copy_string(item, "icon", h->icon, sizeof(h->icon));
+    }
+    cJSON_Delete(root);
+    ESP_LOGI(TAG, "Meteo : %d heures, premiere %s%s", out->hour_count,
+             out->hour_count ? out->hours[0].hour : "-", out->stale ? " (non actualisee)" : "");
+    return ESP_OK;
 }
