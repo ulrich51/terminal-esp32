@@ -4,110 +4,131 @@ Firmware ESP-IDF pour afficher un résumé live de Mission Control
 (`~/projet/agents/mission-control`) sur l'écran tactile 4" 480×480 du
 boîtier 86 Box ESP32-S3 de Waveshare. Pas un portage du dashboard web
 (Chromium est hors de portée d'un microcontrôleur) : une UI LVGL native
-qui interroge un nouvel endpoint JSON compact (`/api/kiosk/summary`,
-ajouté côté serveur) et affiche les tuiles épinglées + compteurs de
-statut, dans la même palette noir/cyan que le dashboard.
+qui interroge un endpoint JSON compact (`/api/kiosk/summary`) et affiche
+les tuiles choisies pour le kiosk + compteurs de statut, dans la même
+palette noir/cyan que le dashboard.
 
-Préparé **avant réception du board** — tout ce qui ne nécessite pas le
-matériel physique est fait. Reste à faire à réception : voir
-« Jour J » ci-dessous, normalement < 15 min.
+## État
 
-## Ce qui est déjà prêt
+Version 1.1.0 flashée le 2026-12-04 : boot, Wi-Fi, tunnel WireGuard et
+login vérifiés sur le board. Tactile et mise à jour OTA ajoutés, **pas
+encore testés de bout en bout** (le côté serveur doit être déployé sur
+AI-Tower).
 
-- **Backend** : route `GET /api/kiosk/summary` ajoutée dans
-  `mission-control/server/server.py` (fonction `kiosk_summary()`) —
-  payload volontairement petit (projets épinglés + compteurs), pensé
-  pour un parsing `cJSON` direct sans flux ni pagination. Déjà testable
-  aujourd'hui : `curl http://localhost:8765/api/kiosk/summary`.
-- **Firmware** (`firmware/`) : projet ESP-IDF complet basé sur l'exemple
-  officiel Waveshare `02_lvgl_demo_v9` (composant BSP managé
-  `waveshare/esp32_s3_touch_lcd_4b` 2.0.0 qui gère l'init ST7701 (RGB) +
-  GT911 (tactile I2C) + TCA9554 (expander) + AXP2101 (PMIC) — pas besoin
-  de réécrire ces drivers).
-  - `main/mc_client.c` : Wi-Fi STA, `POST /api/login` (cookie de session,
-    même flux qu'un iPad/iPhone sur le LAN — voir AGENTS.md « Accès
-    distant »), `GET /api/kiosk/summary`, parsing `cJSON`.
+## Ce que contient le projet
+
+- **Backend** (dans le repo `mission-control`, pas ici) : route
+  `GET /api/kiosk/summary` (fonction `kiosk_summary()` de
+  `server/server.py`). Payload volontairement petit, pensé pour un parsing
+  `cJSON` direct. Les tuiles sont les projets `kiosk_visible: true`
+  (indépendant de l'épinglage de la home), triés par `kiosk_order`. Toute
+  évolution du payload se fait côté `mission-control`.
+- **Firmware** (`firmware/`) : projet ESP-IDF basé sur l'exemple officiel
+  Waveshare `02_lvgl_demo_v9`. Le composant BSP managé
+  `waveshare/esp32_s3_touch_lcd_4b` 2.0.0 gère l'init ST7701 (RGB), GT911
+  (tactile I2C), TCA9554 (expander) et AXP2101 (PMIC).
+  - `main/mc_client.c` : Wi-Fi STA, `POST /api/login` (cookie de session),
+    `GET /api/kiosk/summary`, parsing `cJSON`.
   - `main/mc_wg.c` : tunnel WireGuard vers AI-Tower (composant
-    `trombik/esp_wireguard`) — monté juste après le Wi-Fi, avant tout
-    appel `mc_client`. Sync l'horloge par SNTP d'abord (obligatoire pour
-    le handshake WireGuard). IP de l'ESP32 dans le tunnel : `10.66.0.2` ;
-    IP de la tour dans le tunnel : `10.66.0.1` (voir « Accès distant via
-    WireGuard » ci-dessous).
-  - `main/mc_ui.c` : écran LVGL (palette reprise de `web/style.css`
-    `:root` — fond `#05070a`, cyan `#22d3ee`, bordures `#2c3a4a`). Entre
-    la topbar et la grille des tuiles épinglées : une ligne de widgets
-    dédiés kiosk (masquée si aucun n'est activé), alimentée par la clé
-    `"widgets"` de `/api/kiosk/summary` — v1 : météo (icône dessinée à
-    la main en primitives LVGL, pas d'image/police embarquée), activable
-    depuis la tuile TERMINAL ESP32 du dashboard web (page
-    `web/terminal-esp32.html`, côté `mission-control`). Le catalogue de
-    widgets et leur sélection vivent entièrement côté serveur
-    (`data/kiosk-widgets.json`) — ce firmware se contente de rendre ce
-    que `"widgets"` contient, sans connaître le catalogue à l'avance.
-  - `main/Kconfig.projbuild` : tout le réglage spécifique au lieu de
-    déploiement (SSID Wi-Fi, hôte Mission Control, mot de passe) est
-    centralisé ici, à renseigner via `idf.py menuconfig` — rien en dur
-    dans le code.
-- **Toolchain** : clone ESP-IDF `release/v5.5` en cours dans
-  `~/esp/esp-idf` (version utilisée par la CI Waveshare pour ce board).
-  Vérifier l'avancement : `ls ~/esp/esp-idf/install.sh` existe déjà si le
-  clone est fini ; sinon relancer `cd ~/esp/esp-idf && ./install.sh esp32s3`.
-- **Référence vendorisée** (gitignorée, `vendor-ws/`) : clone du repo
-  officiel `waveshareteam/ESP32-S3-Touch-LCD-4B` — schémas matériels
+    `trombik/esp_wireguard`), monté juste après le Wi-Fi. L'horloge est
+    d'abord synchronisée par SNTP (obligatoire pour le handshake).
+  - `main/mc_ui.c` : écran LVGL (palette reprise de `web/style.css`). Entre
+    la topbar et la grille des tuiles : une ligne de widgets (masquée si
+    aucun n'est actif), alimentée par la clé `"widgets"` du payload — v1 :
+    météo, icône dessinée en primitives LVGL. Le catalogue et la sélection
+    des widgets vivent côté serveur (`data/kiosk-widgets.json`, page
+    `web/terminal-esp32.html`).
+  - `main/Kconfig.projbuild` : réglages propres au déploiement (Wi-Fi, hôte,
+    mots de passe, clés WireGuard), saisis via `idf.py menuconfig`.
+- **Référence vendorisée** (gitignorée, `vendor-ws/`) : clone de
+  `waveshareteam/ESP32-S3-Touch-LCD-4B` — schémas
   (`vendor-ws/hardware/schematics/`), audit de pinout
-  (`vendor-ws/hardware/pin-audit.md`), et tous les autres exemples
-  (`01_AXP2101`, `03_esp-brookesia`, `04_Immersive_block`,
-  `05_Spec_Analyzer`) en cas d'extension future (IMU, RTC, audio).
+  (`vendor-ws/hardware/pin-audit.md`) et autres exemples (AXP2101,
+  esp-brookesia, analyseur de spectre…) pour de futures extensions.
 
-## Jour J — à réception du board
+## Utilisation tactile
 
-0. **Avant même de toucher au board** :
-   - Port-forward sur la box Internet du domicile : `UDP 28765` →
-     `192.168.1.52` (AI-Tower).
-   - Sur la tour (`ssh ulrich51@ai-tower`) : exécuter
-     `setup-wg-kiosk.local.sh` (racine de ce repo, gitignoré) — installe
-     WireGuard, monte le tunnel, configure le DNAT vers Mission Control.
-     Vérifier à la fin que `sudo wg show wg-kiosk` affiche bien le peer.
-1. **Finir l'install ESP-IDF** si pas déjà fait (voir ci-dessus).
-2. **Source l'environnement** dans le terminal :
-   ```bash
-   . ~/esp/esp-idf/export.sh
-   ```
-3. **Configurer** (SSID Wi-Fi, mot de passe Wi-Fi, clés WireGuard,
-   mot de passe Mission Control) :
-   ```bash
-   cd ~/projet/agents/mission-control-kiosk/firmware
-   idf.py menuconfig
-   # → Mission Control Kiosk  (tout en haut du menu principal)
-   ```
-   Par défaut la cible est AI-Tower via le tunnel WireGuard dédié
-   (`MC_HOST=10.66.0.1`, voir « Accès distant via WireGuard » ci-dessous).
-   Clés `MC_WG_PRIVATE_KEY`/`MC_WG_SERVER_PUBLIC_KEY` à copier depuis
-   `wg-secrets.local.md` (racine du repo, gitignoré — déjà généré). Le mot de passe
-   Mission Control est celui déjà défini via
-   `python3 server/auth.py set-password` — laisser vide uniquement si
-   aucun mot de passe n'est configuré côté serveur.
-4. **Brancher le board en USB-C sur le port marqué "USB TO UART"** (pas
-   "USB-OTG" — c'est le pont CH343P avec le circuit auto-reset DTR/RTS
-   utilisé pour le flash ; l'autre port alimente mais ne flashe pas).
-5. **Flasher et observer les logs** :
-   ```bash
-   idf.py -p /dev/tty.usbmodem* build flash monitor
-   ```
-   (`idf.py` complète le port automatiquement si un seul device est
-   branché ; `Ctrl+]` pour quitter le monitor série.)
-6. **Vérifier** :
-   - L'écran affiche "MISSION CONTROL" en cyan, puis bascule sur
-     "connecté" après le Wi-Fi → sync horloge SNTP → tunnel WireGuard →
-     login → fetch (quelques secondes).
-   - Les tuiles épinglées de Mission Control apparaissent avec leur
-     statut (point vert ACTIF / jaune RALENTI / gris DORMANT).
-   - Épingler/désépingler un projet dans le dashboard web doit se
-     refléter sur l'écran au rafraîchissement suivant (15s par défaut,
-     réglable via `MC_POLL_INTERVAL_SECONDS` dans le menuconfig).
-   - Si l'écran affiche un message d'erreur rouge : vérifier dans l'ordre
-     Wi-Fi (SSID/mdp), puis le tunnel WireGuard (`sudo wg show wg-kiosk`
-     sur la tour doit montrer un handshake récent), puis le mot de passe.
+- Toucher une tuile : vue détail (description, dernier commit). Toucher à
+  nouveau pour fermer.
+- Bouton rafraîchir (barre du haut) : lance un rescan Mission Control
+  (`POST /api/rescan`) puis recharge l'écran.
+
+Les polices LVGL embarquées n'ont pas les accents : le serveur envoie les
+textes de détail en ASCII.
+
+## Mise à jour OTA
+
+1. Incrémenter `PROJECT_VER` dans `firmware/CMakeLists.txt`.
+2. Lancer `scripts/publish-ota.sh` (build puis copie sur AI-Tower).
+3. Au poll suivant, si la version publiée est plus récente (`x.y.z`), le
+   kiosk télécharge l'image via le tunnel, redémarre, et la valide après son
+   premier fetch réussi. Après un échec, nouvel essai une heure plus tard.
+
+Si la nouvelle image redémarre avant d'être validée, le bootloader revient
+à la précédente et cette version n'est plus réinstallée. Une image qui
+tourne sans jamais joindre le serveur reste en attente jusqu'au prochain
+redémarrage (couper l'alimentation déclenche le retour).
+
+L'image contient les secrets (Wi-Fi, clé WireGuard, mot de passe) : elle
+reste dans `kiosk-firmware/` sur la tour (gitignoré, servi derrière le
+login). Un changement de table de partitions ou de bootloader impose un
+flash USB.
+
+## Build et flash
+
+ESP-IDF `release/v5.5`, installé dans `/Users/ethan/esp/esp-idf` (machine
+partagée). Brancher le board en USB-C sur le port marqué **« USB TO
+UART »** (pont CH343P avec auto-reset) ; le port « USB-OTG » alimente mais
+ne flashe pas.
+
+```bash
+cd /Users/nico/projet/esp32/mission-control-kiosk/firmware
+. /Users/ethan/esp/esp-idf/export.sh
+idf.py -B build-ota menuconfig   # menu « Mission Control Kiosk », si un réglage change
+idf.py -B build-ota -p /dev/cu.usbmodem* build flash monitor   # Ctrl+] pour quitter
+```
+
+## Configuration (`idf.py menuconfig`)
+
+- Wi-Fi : SSID et mot de passe (2,4 GHz uniquement).
+- `MC_HOST` : `10.66.0.1`, l'IP de la tour **dans le tunnel** — jamais son
+  IP LAN, rien n'y écoute.
+- `MC_WG_PRIVATE_KEY` / `MC_WG_SERVER_PUBLIC_KEY` : voir
+  `wg-secrets.local.md` (gitignoré).
+- `MC_WG_SERVER_ENDPOINT` / `MC_WG_SERVER_PORT` : IP publique de la box,
+  port `28765`.
+- `MC_LOGIN_PASSWORD` : mot de passe défini côté serveur par
+  `python3 server/auth.py set-password`.
+- `MC_POLL_INTERVAL_SECONDS` : 15 par défaut.
+
+`firmware/sdkconfig` contient ces secrets en clair : gitignoré, à ne
+jamais committer.
+
+## Installation côté réseau (une seule fois)
+
+- Box Internet : port-forward `UDP 28765` → `192.168.1.52` (AI-Tower).
+- Sur la tour : exécuter `setup-wg-kiosk.local.sh` (racine du repo,
+  gitignoré), qui installe WireGuard, monte le tunnel et configure le DNAT.
+
+## Dépannage
+
+Si l'écran affiche une erreur rouge, vérifier dans l'ordre :
+
+1. Wi-Fi (SSID, mot de passe).
+2. Tunnel : `ssh ulrich51@ai-tower "sudo wg show wg-kiosk"` doit montrer un
+   handshake récent. Sinon, vérifier le port-forward et l'IP publique de la
+   box.
+3. Mot de passe Mission Control.
+4. Sur la tour : `curl http://127.0.0.1:8765/api/kiosk/summary`.
+
+Pièges déjà rencontrés :
+
+- **Crash Guru Meditation (LoadProhibited) à la connexion WireGuard** :
+  `CONFIG_LWIP_PPP_SUPPORT=y` doit rester actif (explication dans
+  `firmware/sdkconfig.defaults`). Un `sdkconfig` existant ne reprend pas
+  automatiquement les changements de `sdkconfig.defaults`.
+- **`Connection reset by peer` au login** : `MC_HOST` pointe sur l'IP LAN au
+  lieu de `10.66.0.1`.
 
 ## Accès distant via WireGuard
 
@@ -119,8 +140,8 @@ WireGuard brut via le composant `trombik/esp_wireguard`), plutôt que
 d'exposer tout le dashboard publiquement :
 
 - Côté tour : service `wg-quick@wg-kiosk` (`/etc/wireguard/wg-kiosk.conf`,
-  port `28765/UDP`, voir `~/.claude/PORTS.md`), IP tunnel `10.66.0.1/24`,
-  règle DNAT `wg-kiosk → 127.0.0.1:8765` (le bind du service systemd
+  port `28765/UDP`), IP tunnel
+  `10.66.0.1/24`, règle DNAT `wg-kiosk → 127.0.0.1:8765` (le bind du service systemd
   `mission-control` reste `127.0.0.1`, inchangé — pas de conflit avec
   `tailscale serve` qui occupe déjà `100.125.66.50:8765`).
 - Côté ESP32 : IP tunnel `10.66.0.2/32`, clé publique/privée générées une
@@ -128,8 +149,6 @@ d'exposer tout le dashboard publiquement :
   domicile (`176.133.212.31` au moment de l'écriture — **peut changer**
   si la box redémarre ; passer à un DDNS si le kiosk perd la connexion
   après une coupure Internet prolongée).
-- Port-forward UDP `28765` → `192.168.1.52` (AI-Tower) requis sur la box
-  Internet du domicile — à faire manuellement sur l'interface de la box.
 - Une fois le tunnel up, `mc_client.c` parle en HTTP simple à
   `10.66.0.1:8765` (chiffrement déjà assuré par WireGuard, pas de TLS
   nécessaire en plus) — accès au dashboard complet, pas juste
@@ -137,10 +156,6 @@ d'exposer tout le dashboard publiquement :
 
 ## Hors scope (v1)
 
-- Pas de tactile exploité encore (GT911 déjà initialisé par le BSP,
-  prêt pour un futur ajout — ex. taper une tuile pour voir plus de
-  détail, ou déclencher un rescan).
-- Pas d'OTA (mise à jour par USB uniquement pour l'instant).
 - Pas de provisioning Wi-Fi à l'exécution (SmartConfig/BLE) — SSID/mdp
   fixés à la compilation via Kconfig, à changer avec un nouveau
   `idf.py menuconfig` + reflash si le réseau change.

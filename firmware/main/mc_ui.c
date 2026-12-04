@@ -1,5 +1,7 @@
 #include <stdio.h>
 #include <string.h>
+#include "esp_app_desc.h"
+#include "esp_log.h"
 #include "lvgl.h"
 #include "mc_ui.h"
 
@@ -24,6 +26,12 @@ static lv_obj_t *s_widgets_row;
 static lv_obj_t *s_grid;
 static lv_obj_t *s_footer_label;
 static lv_obj_t *s_error_banner;
+static lv_obj_t *s_overlay; // vue détail, NULL si fermée
+
+// Copie des dernières tuiles reçues : le résumé du poll est réécrit toutes
+// les 15 s, les callbacks LVGL ne doivent pas pointer dedans.
+static mc_pinned_tile_t s_tiles[MC_MAX_PINNED];
+static void (*s_on_rescan)(void);
 
 static lv_color_t status_color(const char *status)
 {
@@ -32,8 +40,69 @@ static lv_color_t status_color(const char *status)
     return COLOR_DORMANT;
 }
 
-void mc_ui_build(void)
+static void rescan_clicked(lv_event_t *e)
 {
+    ESP_LOGI("mc_ui", "Tap : rescan");
+    mc_ui_show_notice("rescan...");
+    if (s_on_rescan) s_on_rescan();
+}
+
+static void overlay_close(lv_event_t *e)
+{
+    if (s_overlay) {
+        lv_obj_delete_async(s_overlay);
+        s_overlay = NULL;
+    }
+}
+
+static lv_obj_t *add_text(lv_obj_t *parent, const char *text, lv_color_t color, const lv_font_t *font)
+{
+    lv_obj_t *label = lv_label_create(parent);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_label_set_text(label, text);
+    lv_obj_set_style_text_color(label, color, 0);
+    lv_obj_set_style_text_font(label, font, 0);
+    return label;
+}
+
+// Vue détail plein écran sur la couche supérieure : elle survit au
+// rafraîchissement de la grille. Tap n'importe où pour fermer.
+static void tile_clicked(lv_event_t *e)
+{
+    if (s_overlay) return;
+    const mc_pinned_tile_t *tile = &s_tiles[(int)(intptr_t)lv_event_get_user_data(e)];
+
+    ESP_LOGI("mc_ui", "Tap : detail %s", tile->name);
+
+    s_overlay = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_overlay, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(s_overlay, COLOR_PANEL, 0);
+    lv_obj_set_style_border_color(s_overlay, COLOR_CYAN, 0);
+    lv_obj_set_style_border_width(s_overlay, 2, 0);
+    lv_obj_set_style_radius(s_overlay, 0, 0);
+    lv_obj_set_style_pad_all(s_overlay, 20, 0);
+    lv_obj_set_style_pad_gap(s_overlay, 12, 0);
+    lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
+    lv_obj_add_event_cb(s_overlay, overlay_close, LV_EVENT_SHORT_CLICKED, NULL);
+
+    add_text(s_overlay, tile->name, COLOR_CYAN, &lv_font_montserrat_32);
+    char line[64];
+    snprintf(line, sizeof(line), "%s - %s", tile->category, tile->status);
+    add_text(s_overlay, line, status_color(tile->status), &lv_font_montserrat_16);
+    add_text(s_overlay, tile->description[0] ? tile->description : "Pas de description.",
+             COLOR_TEXT, &lv_font_montserrat_16);
+    if (tile->last_commit_date[0]) {
+        snprintf(line, sizeof(line), "Dernier commit : %s", tile->last_commit_date);
+        add_text(s_overlay, line, COLOR_CYAN, &lv_font_montserrat_14);
+        add_text(s_overlay, tile->last_commit_message, COLOR_TEXT, &lv_font_montserrat_14);
+    }
+    add_text(s_overlay, "Toucher pour fermer", COLOR_DORMANT, &lv_font_montserrat_14);
+}
+
+void mc_ui_build(void (*on_rescan)(void))
+{
+    s_on_rescan = on_rescan;
     lv_obj_t *scr = lv_scr_act();
     lv_obj_set_style_bg_color(scr, COLOR_BG, 0);
     lv_obj_set_style_pad_all(scr, 12, 0);
@@ -62,6 +131,16 @@ void mc_ui_build(void)
     lv_label_set_text(s_status_label, "connexion...");
     lv_obj_set_style_text_color(s_status_label, COLOR_TEXT, 0);
     lv_obj_set_style_text_font(s_status_label, &lv_font_montserrat_14, 0);
+
+    lv_obj_t *rescan = lv_button_create(topbar);
+    lv_obj_set_style_bg_color(rescan, COLOR_PANEL, 0);
+    lv_obj_set_style_border_color(rescan, COLOR_CYAN, 0);
+    lv_obj_set_style_border_width(rescan, 1, 0);
+    lv_obj_set_ext_click_area(rescan, 10);
+    lv_obj_add_event_cb(rescan, rescan_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *rescan_icon = lv_label_create(rescan);
+    lv_label_set_text(rescan_icon, LV_SYMBOL_REFRESH);
+    lv_obj_set_style_text_color(rescan_icon, COLOR_CYAN, 0);
 
     // Ligne des widgets dédiés kiosk (ex. météo) — vide/masquée tant
     // qu'aucun widget n'est activé dans TERMINAL ESP32.
@@ -95,8 +174,9 @@ void mc_ui_build(void)
     lv_obj_add_flag(s_error_banner, LV_OBJ_FLAG_HIDDEN);
 }
 
-static lv_obj_t *make_tile(lv_obj_t *parent, const mc_pinned_tile_t *tile)
+static lv_obj_t *make_tile(lv_obj_t *parent, int index)
 {
+    const mc_pinned_tile_t *tile = &s_tiles[index];
     lv_obj_t *card = lv_obj_create(parent);
     lv_obj_set_size(card, 180, 100);
     lv_obj_set_style_bg_color(card, COLOR_PANEL, 0);
@@ -125,6 +205,10 @@ static lv_obj_t *make_tile(lv_obj_t *parent, const mc_pinned_tile_t *tile)
     lv_obj_set_style_bg_color(dot, status_color(tile->status), 0);
     lv_obj_set_style_border_width(dot, 0, 0);
     lv_obj_clear_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE); // sinon le point capte le tap
+
+    // SHORT_CLICKED : un glissement pour faire défiler la grille n'ouvre rien.
+    lv_obj_add_event_cb(card, tile_clicked, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)index);
 
     return card;
 }
@@ -225,21 +309,31 @@ void mc_ui_update(const mc_summary_t *summary)
         lv_obj_add_flag(s_widgets_row, LV_OBJ_FLAG_HIDDEN);
     }
 
-    lv_obj_clean(s_grid);
-    for (int i = 0; i < summary->pinned_count; i++) {
-        make_tile(s_grid, &summary->pinned[i]);
-    }
-    if (summary->pinned_count == 0) {
-        lv_obj_t *empty = lv_label_create(s_grid);
+    // Ne reconstruit la grille que si les tuiles ont changé : sinon le
+    // rafraîchissement annulerait un tap en cours et remettrait le défilement
+    // en haut.
+    static int s_tile_count = -1;
+    if (summary->pinned_count != s_tile_count ||
+        memcmp(s_tiles, summary->pinned, sizeof(s_tiles)) != 0) {
+        s_tile_count = summary->pinned_count;
+        memcpy(s_tiles, summary->pinned, sizeof(s_tiles));
+        lv_obj_clean(s_grid);
+        for (int i = 0; i < s_tile_count; i++) {
+            make_tile(s_grid, i);
+        }
+        if (s_tile_count == 0) {
+            lv_obj_t *empty = lv_label_create(s_grid);
         lv_label_set_text(empty, "Aucune tuile épinglée — épingle un projet dans Mission Control.");
-        lv_obj_set_style_text_color(empty, COLOR_TEXT, 0);
+            lv_obj_set_style_text_color(empty, COLOR_TEXT, 0);
+        }
     }
 
-    char footer[160];
+    char footer[200];
     snprintf(footer, sizeof(footer),
-             "%d projets · ACTIF %d · RALENTI %d · DORMANT %d · GitHub Radar %d suivis · %s",
+             "%d projets · ACTIF %d · RALENTI %d · DORMANT %d · GitHub Radar %d suivis · %s · v%s",
              summary->project_count, summary->status_actif, summary->status_ralenti,
-             summary->status_dormant, summary->github_radar_watching, summary->generated_at);
+             summary->status_dormant, summary->github_radar_watching, summary->generated_at,
+             esp_app_get_description()->version);
     lv_label_set_text(s_footer_label, footer);
 }
 
@@ -248,4 +342,9 @@ void mc_ui_show_error(const char *message)
     lv_label_set_text(s_status_label, "déconnecté");
     lv_label_set_text(s_error_banner, message);
     lv_obj_clear_flag(s_error_banner, LV_OBJ_FLAG_HIDDEN);
+}
+
+void mc_ui_show_notice(const char *message)
+{
+    lv_label_set_text(s_status_label, message);
 }

@@ -7,11 +7,17 @@
 #define MC_MAX_PINNED 12
 #define MC_NAME_LEN 48
 #define MC_CATEGORY_LEN 24
+#define MC_DESC_LEN 256
+#define MC_COMMIT_LEN 128
 
 typedef struct {
     char name[MC_NAME_LEN];
     char category[MC_CATEGORY_LEN];
     char status[12]; // "ACTIF" | "RALENTI" | "DORMANT"
+    // Champs affichés dans la vue détail (tap sur la tuile).
+    char description[MC_DESC_LEN];
+    char last_commit_date[12];
+    char last_commit_message[MC_COMMIT_LEN];
 } mc_pinned_tile_t;
 
 typedef struct {
@@ -44,3 +50,10 @@ esp_err_t mc_login(void);
 // GET /api/kiosk/summary, parse le JSON compact dans out. Relance mc_login
 // automatiquement une fois en cas de 401 avant d'abandonner.
 esp_err_t mc_fetch_summary(mc_summary_t *out);
+
+// POST /api/rescan puis attend la fin du scan (borné à ~60 s). À appeler
+// depuis la tâche de polling uniquement : le client HTTP n'est pas réentrant.
+esp_err_t mc_rescan(void);
+
+// Cookie de session courant ("mc_auth=...") ou chaîne vide.
+const char *mc_session_cookie(void);

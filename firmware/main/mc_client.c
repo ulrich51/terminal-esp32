@@ -7,6 +7,7 @@
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "freertos/task.h"
 #include "cJSON.h"
 #include "sdkconfig.h"
 #include "mc_client.h"
@@ -27,7 +28,7 @@ static char s_cookie[96] = {0};
 // Tampon de réponse HTTP — le payload /api/kiosk/summary est conçu petit
 // (voir server/server.py:kiosk_summary) justement pour tenir ici sans
 // flux ni pagination côté ESP32.
-#define MC_HTTP_BUF_SIZE 4096
+#define MC_HTTP_BUF_SIZE 16384
 static char s_http_buf[MC_HTTP_BUF_SIZE];
 static int s_http_len;
 
@@ -142,6 +143,12 @@ esp_err_t mc_login(void)
     return ESP_OK;
 }
 
+static void copy_string(const cJSON *obj, const char *key, char *dst, size_t size)
+{
+    const cJSON *v = cJSON_GetObjectItem(obj, key);
+    if (cJSON_IsString(v)) strlcpy(dst, v->valuestring, size);
+}
+
 static esp_err_t do_fetch_summary(mc_summary_t *out, int *out_status)
 {
     char url[96];
@@ -201,6 +208,9 @@ static esp_err_t do_fetch_summary(mc_summary_t *out, int *out_status)
             if (cJSON_IsString(name)) strlcpy(out->pinned[i].name, name->valuestring, MC_NAME_LEN);
             if (cJSON_IsString(category)) strlcpy(out->pinned[i].category, category->valuestring, MC_CATEGORY_LEN);
             if (cJSON_IsString(status)) strlcpy(out->pinned[i].status, status->valuestring, sizeof(out->pinned[i].status));
+            copy_string(item, "description", out->pinned[i].description, MC_DESC_LEN);
+            copy_string(item, "last_commit_date", out->pinned[i].last_commit_date, sizeof(out->pinned[i].last_commit_date));
+            copy_string(item, "last_commit_message", out->pinned[i].last_commit_message, MC_COMMIT_LEN);
             i++;
         }
         out->pinned_count = i;
@@ -243,4 +253,58 @@ esp_err_t mc_fetch_summary(mc_summary_t *out)
         return ESP_FAIL;
     }
     return ESP_OK;
+}
+
+const char *mc_session_cookie(void)
+{
+    return s_cookie;
+}
+
+// Requête sans corps ; la réponse reste dans s_http_buf, terminée par '\0'.
+static esp_err_t simple_request(esp_http_client_method_t method, const char *path, int *out_status)
+{
+    char url[96];
+    snprintf(url, sizeof(url), "http://%s:%d%s", CONFIG_MC_HOST, CONFIG_MC_PORT, path);
+
+    s_http_len = 0;
+    esp_http_client_config_t config = {
+        .url = url,
+        .method = method,
+        .event_handler = http_event_handler,
+        .timeout_ms = 8000,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (s_cookie[0]) {
+        esp_http_client_set_header(client, "Cookie", s_cookie);
+    }
+    esp_err_t err = esp_http_client_perform(client);
+    *out_status = esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
+    s_http_buf[s_http_len < MC_HTTP_BUF_SIZE ? s_http_len : MC_HTTP_BUF_SIZE - 1] = '\0';
+    return err;
+}
+
+esp_err_t mc_rescan(void)
+{
+    int status = 0;
+    esp_err_t err = simple_request(HTTP_METHOD_POST, "/api/rescan", &status);
+    if (err == ESP_OK && status == 401 && mc_login() == ESP_OK) {
+        err = simple_request(HTTP_METHOD_POST, "/api/rescan", &status);
+    }
+    if (err != ESP_OK) return err;
+    if (status != 200) {
+        ESP_LOGE(TAG, "POST /api/rescan: HTTP %d", status);
+        return ESP_FAIL;
+    }
+
+    for (int i = 0; i < 30; i++) {
+        vTaskDelay(pdMS_TO_TICKS(2000));
+        err = simple_request(HTTP_METHOD_GET, "/api/rescan/status", &status);
+        if (err != ESP_OK || status != 200) continue;
+        cJSON *root = cJSON_Parse(s_http_buf);
+        bool done = root && cJSON_IsFalse(cJSON_GetObjectItem(root, "running"));
+        cJSON_Delete(root);
+        if (done) return ESP_OK;
+    }
+    return ESP_ERR_TIMEOUT;
 }
