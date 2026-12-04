@@ -37,3 +37,17 @@ CONFIG_IDF_EXPERIMENTAL_FEATURES=y
 # Wi-Fi / HTTP client — tuile kiosk Mission Control.
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
 CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=n
+
+# Sans bridge/PPP, ESP-IDF (lwipopts.h) met LWIP_ESP_NETIF_DATA=0 : son
+# callback global netif (esp_netif_internal_dhcpc_cb) caste alors
+# netif->state en esp_netif_t* pour TOUS les netifs lwIP, y compris ceux
+# créés hors esp_netif. Le composant trombik/esp_wireguard crée son
+# netif avec netif->state = une struct wireguardif_init_data locale (pas
+# un esp_netif_t) → déréférencement garbage → Guru Meditation
+# (LoadProhibited) systématique dans netif_add()/netif_set_addr() au
+# premier esp_wireguard_connect(). Activer PPP (qu'on n'utilise pas) a
+# pour seul effet de bord utile de forcer LWIP_ESP_NETIF_DATA=1, qui
+# bascule ce stockage sur un slot client_data dédié par netif — plus de
+# cast sauvage. Sans ce flag, le kiosk crashe en boucle dès qu'il essaie
+# de monter le tunnel WireGuard.
+CONFIG_LWIP_PPP_SUPPORT=y
