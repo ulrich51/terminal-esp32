@@ -21,22 +21,49 @@ rollback n'a pas été testé.
 
 Accueil façon smartphone, 4 tuiles par écran, au style de Mission Control
 (équerres cyan, anneaux animés, logo). Barre d'état tactile : météo (ouvre la
-prévision), Wi-Fi/batterie (ouvre la config Wi-Fi), heure (ouvre le réglage de
-l'heure).
+prévision), roue crantée (ouvre les réglages), Wi-Fi/batterie (ouvre la config
+Wi-Fi), heure (ouvre l'horloge).
 
 - **Mission Control** : résumé live des projets (le kiosk d'origine).
-- **Horloge** : heure et date, tenues par la RTC (UTC). Fuseau Europe/Paris.
+- **English Coach** : conversation orale en anglais (niveau B1-B2) par sujet.
+  Choisir un sujet : le coach salue, puis seul l'orbe blanc de Mission Control
+  reste à l'écran (halo vert et yeux qui s'écarquillent avec la voix : à vous
+  de parler ; regard en haut à gauche et halo bleu : réflexion ; bouche animée
+  et expression selon la réplique : le coach parle ; sans halo, regard qui se
+  promène : en pause, toucher pour parler ; yeux tristes et message rouge :
+  erreur, toucher pour réessayer). Il cligne des yeux et s'assoupit après une
+  minute de pause. La fin de phrase est détectée au silence (1,6 s ; 3 s si la
+  phrase reste en suspens, un peu moins après une question) ; toucher envoie
+  tout de suite, ou coupe la parole du coach. Pas de mots, dictionnaire ni
+  flashcards, et la conversation n'est pas conservée. Après une mise en veille du
+  modèle, la première réponse peut prendre jusqu'à une vingtaine de secondes ou
+  plus (le modèle est réveillé dès l'ouverture de la tuile).
+- **English Coach en flux** : `POST /api/kiosk/coach/stream` de Mission Control,
+  par le tunnel WireGuard. La voix monte pendant que l'élève parle (IMA ADPCM
+  16 kHz) ; à la première pause (0,3 s) le relais transcrit et prépare déjà la
+  réponse ; celle-ci revient phrase par phrase et se joue dès la première, avec
+  un petit mot d'attente (« Okay. », « I see. »…, réglables par
+  `EC_KIOSK_FILLERS` sur la tour) si elle n'est pas prête. Le Wi-Fi reste sans
+  économie d'énergie pendant une conversation. L'ancienne route
+  `/api/kiosk/coach` reste servie pour les firmwares antérieurs.
+  L'orbe réagit au doigt, comme sur le web : toucher la boule la chatouille
+  (yeux « > < », rire) ; la toucher quand elle dort, ou glisser vite vers elle,
+  la fait sursauter ; tourner autour avec le doigt lui donne le vertige
+  (spirales) ; un doigt posé une seconde entre les yeux la fait loucher ; son
+  regard suit le doigt. Un simple toucher garde son rôle (envoyer, couper,
+  reprendre) ; un geste ou un appui long entre les yeux ne pilote rien.
+- **Horloge** (heure de l'en-tête) : heure et date, tenues par la RTC (UTC). Fuseau Europe/Paris.
 - **NTP** : `fr.pool.ntp.org`, `time.cloudflare.com` puis `pool.ntp.org` ;
   resynchronisation toutes les heures, recopiée dans la RTC. La page Date et
   heure affiche la dernière synchro.
-- **Date et heure** (heure de l'en-tête, ou bouton de l'horloge) : heure
+- **Date et heure** (bouton de l'horloge) : heure
   automatique par SNTP (activée par défaut) ou saisie manuelle écrite dans la
   RTC. Une heure fausse peut bloquer le tunnel WireGuard.
 - **Météo** (température de l'en-tête ou widget Mission Control) : conditions
   actuelles et prévision horaire depuis l'heure courante, via
   `GET /api/weather` de Mission Control, actualisée toutes les 10 minutes et à
   l'ouverture.
-- **Réglages** :
+- **Réglages** (roue crantée de l'en-tête) :
   - *Wi-Fi* (2,4 GHz) : scan (SSID, RSSI, canal, sécurité), connexion au
     clavier tactile, état et MAC. « Hotspot + QR » ouvre un point d'accès
     WPA2 (mot de passe aléatoire) avec portail captif sur
@@ -71,6 +98,13 @@ pas.
   - `main/ui_assets.c` : anneaux, logo et emojis météo, générés par
     `python3 scripts/gen-assets.py <chemin de mission-control>` (macOS,
     Pillow).
+  - `main/mc_coach.c`, `main/mc_adpcm.c`, `main/app_coach.c` : English Coach
+    (client du relais sur socket TCP, codec audio, écran de conversation). La liste des sujets doit rester identique à celle de
+    `server/kiosk_coach.py` (Mission Control).
+  - `main/orb.c` : l'avatar « orb » de `shared/avatar-widget/avatar.js`,
+    redessiné sur le terminal (C sans LVGL, RGB565, seuls les yeux et la bouche
+    sont redessinés d'une image à l'autre, sauf pendant le saut de surprise ;
+    ni vidéo ni réseau).
   - `main/mc_client.c` : `POST /api/login` (cookie de session),
     `GET /api/kiosk/summary`, parsing `cJSON`.
   - `main/mc_wg.c` : tunnel WireGuard vers AI-Tower (composant
@@ -202,7 +236,8 @@ d'exposer tout le dashboard publiquement :
 ## Hors scope
 
 - Annulation d'écho (AEC) : non implémentée, elle demande le composant
-  `espressif/esp-sr`. Pas d'assistant vocal.
+  `espressif/esp-sr`. English Coach écoute donc seulement quand le coach se
+  tait.
 - IMU QMI8658 et boutons PWR/BOOT : pas de fonction associée.
 - Réseaux Wi-Fi WEP, WPA (première version) et d'entreprise (802.1X).
 - Pas de DDNS configuré — l'endpoint WireGuard pointe sur l'IP publique

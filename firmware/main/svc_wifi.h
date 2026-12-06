@@ -37,5 +37,9 @@ const wifi_ap_record_t *svc_wifi_scan_results(uint16_t *count);
 // (tunnel WireGuard et session compris).
 void svc_wifi_save_and_restart(const char *ssid, const char *pass);
 
+// Coupe l'économie d'énergie du modem le temps d'une conversation : elle
+// ajoute jusqu'à une centaine de millisecondes par aller-retour.
+void svc_wifi_low_latency(bool on);
+
 // Suspend la station (mode hotspot) ou la relance.
 void svc_wifi_suspend(bool suspend);

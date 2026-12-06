@@ -29,6 +29,7 @@ void shell_page_timer(lv_obj_t *page, lv_timer_cb_t cb, uint32_t period_ms);
 // Ferme toutes les pages ouvertes et revient à l'accueil.
 void shell_go_home(void);
 // Actions des zones tactiles de l'en-tête.
-void shell_set_header_actions(lv_event_cb_t weather, lv_event_cb_t network, lv_event_cb_t clock);
+void shell_set_header_actions(lv_event_cb_t weather, lv_event_cb_t settings,
+                              lv_event_cb_t network, lv_event_cb_t clock);
 // Météo courante dans l'en-tête.
 void shell_set_weather(const lv_image_dsc_t *icon, const char *text);

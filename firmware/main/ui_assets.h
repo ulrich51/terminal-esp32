@@ -6,6 +6,7 @@
 extern const lv_image_dsc_t img_ring_outer;
 extern const lv_image_dsc_t img_ring_tick;
 extern const lv_image_dsc_t img_logo;
+extern const lv_image_dsc_t img_robot;
 extern const lv_image_dsc_t img_drop;
 extern const lv_image_dsc_t img_wx_sun_24;
 extern const lv_image_dsc_t img_wx_sun_40;

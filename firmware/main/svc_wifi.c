@@ -36,7 +36,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         xEventGroupClearBits(s_events, CONNECTED_BIT);
         if (may_connect()) {
-            ESP_LOGW(TAG, "Déconnecté, nouvelle tentative");
+            const wifi_event_sta_disconnected_t *d = data;
+            ESP_LOGW(TAG, "Déconnecté (motif %d, signal %d dBm), nouvelle tentative",
+                     d ? d->reason : 0, d ? d->rssi : 0);
             esp_wifi_connect();
         }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
@@ -68,12 +70,18 @@ esp_err_t svc_wifi_start(void)
         memcpy(cfg.sta.ssid, ssid, strnlen(ssid, sizeof(cfg.sta.ssid)));
         memcpy(cfg.sta.password, pass, strnlen(pass, sizeof(cfg.sta.password)));
         cfg.sta.threshold.authmode = pass[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+        // Plusieurs bornes (répéteur, mesh) : scan complet, la plus forte gagne.
+        cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+        cfg.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
         ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_config(WIFI_IF_STA, &cfg));
         ESP_LOGI(TAG, "Connexion à %s...", ssid);
     } else {
         ESP_LOGW(TAG, "Aucun réseau enregistré : passer par Réglages > Wi-Fi");
     }
-    return esp_wifi_start();
+    esp_err_t err = esp_wifi_start();
+    // Puissance d'émission maximale (unités de 0,25 dBm : 80 = 20 dBm).
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_max_tx_power(80));
+    return err;
 }
 
 bool svc_wifi_wait_connected(uint32_t timeout_ms)
@@ -164,4 +172,9 @@ void svc_wifi_suspend(bool suspend)
     } else if (may_connect()) {
         esp_wifi_connect();
     }
+}
+
+void svc_wifi_low_latency(bool on)
+{
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_ps(on ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM));
 }

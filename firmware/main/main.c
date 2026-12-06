@@ -5,10 +5,10 @@
 #include "bsp/esp-bsp.h"
 #include "bsp/display.h"
 #include "app_clock.h"
+#include "app_coach.h"
 #include "app_settings.h"
 #include "app_settings_pages.h"
 #include "app_shell.h"
-#include "app_time.h"
 #include "app_weather.h"
 #include "mc_client.h"
 #include "mc_ota.h"
@@ -63,6 +63,12 @@ static void header_weather(lv_event_t *e)
     open_weather();
 }
 
+static void header_settings(lv_event_t *e)
+{
+    shell_go_home();
+    app_settings_open();
+}
+
 static void header_network(lv_event_t *e)
 {
     shell_go_home();
@@ -72,7 +78,7 @@ static void header_network(lv_event_t *e)
 static void header_clock(lv_event_t *e)
 {
     shell_go_home();
-    app_time_open();
+    app_clock_open();
 }
 
 static void show_error(const char *message)
@@ -155,29 +161,23 @@ static void open_mission_control(lv_event_t *e)
     shell_show(s_mc_page, "Mission Control");
 }
 
-static void open_clock(lv_event_t *e)
+static void open_english_coach(lv_event_t *e)
 {
-    app_clock_open();
-}
-
-static void open_settings(lv_event_t *e)
-{
-    app_settings_open();
+    app_coach_open();
 }
 
 static void build_ui(void)
 {
     static const shell_tile_t apps[] = {
         { NULL, &img_logo, "MISSION CONTROL", open_mission_control },
-        { LV_SYMBOL_BELL, NULL, "HORLOGE", open_clock },
-        { LV_SYMBOL_SETTINGS, NULL, "REGLAGES", open_settings },
+        { NULL, &img_robot, "ENGLISH COACH", open_english_coach },
     };
 
     lv_display_t *display = lv_display_get_default();
     lv_display_set_theme(display, lv_theme_default_init(display, COLOR_CYAN, COLOR_DORMANT,
                                                         true, &lv_font_montserrat_14));
     shell_init();
-    shell_set_header_actions(header_weather, header_network, header_clock);
+    shell_set_header_actions(header_weather, header_settings, header_network, header_clock);
     lv_obj_t *home = shell_open("Accueil");
     shell_tiles(home, apps, sizeof(apps) / sizeof(apps[0]));
 

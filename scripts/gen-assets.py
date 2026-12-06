@@ -62,6 +62,32 @@ def ring(size, radius, width, dash, gap, opacity):
     return out
 
 
+def robot(size):
+    """Robot « grokbot » de web/index.html, recadré sur son dessin."""
+    scale = 8
+    big = size * scale
+    unit = big / 44  # carré de 44 unités du viewBox, de (28, 22) à (72, 66)
+    img = Image.new("L", (big, big), 0)
+    draw = ImageDraw.Draw(img)
+
+    def xy(x, y):
+        return ((x - 28) * unit, (y - 22) * unit)
+
+    def dot(x, y, r):
+        draw.ellipse((*xy(x - r, y - r), *xy(x + r, y + r)), fill=255)
+
+    stroke = round(2.5 * unit)
+    draw.rounded_rectangle((*xy(32.75, 36.75), *xy(67.25, 65.25)), radius=5 * unit,
+                           outline=255, width=stroke)
+    draw.line((*xy(50, 38), *xy(50, 29)), fill=255, width=stroke)
+    draw.line((*xy(43, 58), *xy(57, 58)), fill=255, width=stroke)
+    for x, y in ((50, 26), (43, 48), (57, 48)):
+        dot(x, y, 3)
+    out = Image.new("RGBA", (size, size), CYAN + (0,))
+    out.putalpha(img.resize((size, size), Image.LANCZOS))
+    return out
+
+
 def to_c(name, img):
     r, g, b, a = img.split()
     data = Image.merge("RGBA", (b, g, r, a)).tobytes()  # ARGB8888 LVGL : B,G,R,A
@@ -85,6 +111,7 @@ def main():
         "img_ring_outer": ring(96, 46, 1.6, 5, 7, 0.9),
         "img_ring_tick": ring(96, 40, 1.4, 1.4, 10.6, 0.75),
         "img_logo": logo.resize((60, 60), Image.LANCZOS),
+        "img_robot": robot(60),
         "img_drop": emoji("\U0001F4A7", 14),
     }
     for key, char in WEATHER.items():

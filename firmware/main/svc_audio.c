@@ -18,6 +18,23 @@
 // Gain micro au volume 100 ; l'ES7210 monte jusqu'à environ 37 dB.
 #define MIC_GAIN_MAX_DB 36.0f
 
+// Conversation : gain micro fixe et détection de fin de parole, par blocs de
+// CHUNK octets stéréo (64 ms).
+#define VOICE_GAIN_DB 30.0f
+#define VOICE_MAX_SECONDS 15
+#define VOICE_FRAMES (CHUNK / (CHANNELS * sizeof(int16_t)))
+#define VOICE_SKIP_CHUNKS 4     // clic du doigt
+#define VOICE_START_CHUNKS 3    // parole confirmée
+#define VOICE_PAUSE_CHUNKS 5    // 0,3 s : le relais prépare déjà la réponse
+#define VOICE_RESUME_CHUNKS 2   // la parole reprend pour de bon
+#define VOICE_SILENCE_CHUNKS 25 // 1,6 s de silence : fin de phrase
+#define VOICE_OPEN_CHUNKS 47    // 3 s si la phrase reste en suspens
+#define VOICE_WAIT_CHUNKS 125   // 8 s sans parole : abandon
+#define VOICE_MIN_RMS 150.0f
+#define VOICE_MAX_FLOOR 1500.0f
+#define VOICE_MAX_GAIN 8.0f
+#define VOICE_PEAK 30000.0f
+
 static const char *TAG = "audio";
 static esp_codec_dev_handle_t s_speaker;
 static esp_codec_dev_handle_t s_mic;
@@ -26,6 +43,8 @@ static int s_peak;
 static int s_gain_x10 = 10;
 static volatile int s_volume; // volume demandé, appliqué par la tâche audio
 static volatile bool s_stop;
+static volatile int s_level;
+static portMUX_TYPE s_claim_lock = portMUX_INITIALIZER_UNLOCKED;
 
 static const esp_codec_dev_sample_info_t FMT = {
     .sample_rate = SAMPLE_RATE, .channel = CHANNELS, .bits_per_sample = 16,
@@ -199,15 +218,25 @@ static void audio_task(void *arg)
 
 static bool busy(void)
 {
-    return s_state == AUDIO_RECORDING || s_state == AUDIO_PLAYING || s_state == AUDIO_MUSIC;
+    return s_state == AUDIO_RECORDING || s_state == AUDIO_PLAYING || s_state == AUDIO_MUSIC ||
+           s_state == AUDIO_VOICE;
+}
+
+// Réserve les codecs pour un seul usage à la fois.
+static bool claim(audio_state_t state)
+{
+    portENTER_CRITICAL(&s_claim_lock);
+    bool free_ = !busy();
+    if (free_) s_state = state;
+    portEXIT_CRITICAL(&s_claim_lock);
+    return free_;
 }
 
 static void start(bool music)
 {
-    if (busy()) return;
+    if (!claim(music ? AUDIO_MUSIC : AUDIO_RECORDING)) return;
     s_stop = false;
     s_volume = settings_volume();
-    s_state = music ? AUDIO_MUSIC : AUDIO_RECORDING;
     if (xTaskCreate(audio_task, "audio_test", 4096, music ? (void *)1 : NULL, 5, NULL) != pdPASS) {
         s_state = AUDIO_ERROR;
     }
@@ -250,4 +279,152 @@ void svc_audio_set_volume(int percent)
 void svc_audio_stop(void)
 {
     if (busy()) s_stop = true;
+}
+
+// Laisse le temps à un test ou à une conversation précédente de finir.
+static bool voice_claim(void)
+{
+    for (int i = 0; i < 100; i++) {
+        if (claim(AUDIO_VOICE)) {
+            if (codecs_ready()) return true;
+            s_state = AUDIO_ERROR;
+            return false;
+        }
+        s_stop = true;
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    return false;
+}
+
+// Valeur efficace d'un bloc stéréo, composante continue retirée.
+static float chunk_rms(const int16_t *samples)
+{
+    float sum = 0, squares = 0;
+    for (size_t i = 0; i < VOICE_FRAMES; i++) {
+        float v = (samples[i * 2] + samples[i * 2 + 1]) * 0.5f;
+        sum += v;
+        squares += v * v;
+    }
+    float mean = sum / VOICE_FRAMES;
+    float variance = squares / VOICE_FRAMES - mean * mean;
+    return variance > 0 ? sqrtf(variance) : 0;
+}
+
+// Mélange les deux micros, retire leur composante continue (suivie bloc après
+// bloc) et remonte le niveau. Le gain ne fait que baisser, dès qu'un bloc
+// saturerait ; le relais ajuste ensuite le niveau sur la phrase entière.
+static void condition(const int16_t *stereo, int16_t *mono, float *dc, float *gain, bool adapt)
+{
+    static int16_t mixed[VOICE_FRAMES];
+    int32_t sum = 0;
+    for (size_t i = 0; i < VOICE_FRAMES; i++) {
+        mixed[i] = (stereo[i * 2] + stereo[i * 2 + 1]) / 2;
+        sum += mixed[i];
+    }
+    float mean = (float)sum / VOICE_FRAMES;
+    float start = isnan(*dc) ? mean : *dc;
+    float end = isnan(*dc) ? mean : *dc + (mean - *dc) * 0.2f;
+    float peak = 0;
+    for (size_t i = 0; i < VOICE_FRAMES; i++) {
+        float v = fabsf(mixed[i] - (start + (end - start) * i / VOICE_FRAMES));
+        if (v > peak) peak = v;
+    }
+    if (adapt && peak * *gain > VOICE_PEAK) {
+        *gain = VOICE_PEAK / peak < 1.0f ? 1.0f : VOICE_PEAK / peak;
+    }
+    for (size_t i = 0; i < VOICE_FRAMES; i++) {
+        float v = (mixed[i] - (start + (end - start) * i / VOICE_FRAMES)) * *gain;
+        mono[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v;
+    }
+    *dc = end;
+}
+
+int svc_audio_voice_listen(const voice_sink_t *sink, const volatile voice_ctl_t *ctl)
+{
+    static int16_t stereo[CHUNK / sizeof(int16_t)], mono[VOICE_FRAMES]; // réservés par voice_claim
+    const int max_chunks = VOICE_MAX_SECONDS * SAMPLE_RATE / VOICE_FRAMES;
+    if (!voice_claim()) return -1;
+    if (esp_codec_dev_open(s_mic, (esp_codec_dev_sample_info_t *)&FMT) != ESP_CODEC_DEV_OK) {
+        s_state = AUDIO_IDLE;
+        return -1;
+    }
+    esp_codec_dev_set_in_gain(s_mic, VOICE_GAIN_DB);
+
+    float floor_rms = VOICE_MAX_FLOOR, loudest = 0, dc = NAN, gain = VOICE_MAX_GAIN;
+    int chunks = 0, voiced = 0, silent = 0, again = 0;
+    bool speech = false, paused = false, ok = true;
+    char hint = 0;
+    while (chunks < max_chunks && *ctl == VOICE_GO) {
+        if (esp_codec_dev_read(s_mic, stereo, CHUNK) != ESP_CODEC_DEV_OK) {
+            ok = false;
+            break;
+        }
+        bool click = ++chunks <= VOICE_SKIP_CHUNKS;
+        condition(stereo, mono, &dc, &gain, !click);
+        sink->block(sink->ctx, mono, VOICE_FRAMES);
+        if (click) continue;
+        float rms = chunk_rms(stereo);
+        s_level = rms >= 3000 ? 100 : (int)(rms / 30);
+        if (rms > loudest) loudest = rms;
+        // Le bruit de fond suit vite les creux et remonte lentement.
+        if (rms < floor_rms) floor_rms = rms;
+        else floor_rms += (rms - floor_rms) * 0.005f;
+        float threshold = floor_rms * 3 > VOICE_MIN_RMS ? floor_rms * 3 : VOICE_MIN_RMS;
+        if (rms > threshold) {
+            silent = 0;
+            if (++voiced >= VOICE_START_CHUNKS) speech = true;
+            if (paused && ++again >= VOICE_RESUME_CHUNKS) {
+                paused = false;
+                sink->pause(sink->ctx, false);
+            }
+        } else {
+            silent++;
+            again = 0;
+            if (!speech) voiced = 0;
+        }
+        if (speech && !paused && silent == VOICE_PAUSE_CHUNKS) {
+            paused = true;
+            sink->pause(sink->ctx, true);
+        }
+        hint = sink->hint(sink->ctx);
+        if (speech && paused && silent >= VOICE_PAUSE_CHUNKS && hint == 'G') break;
+        if (speech && silent >= (paused && hint == 'W' ? VOICE_OPEN_CHUNKS : VOICE_SILENCE_CHUNKS)) break;
+        if (!speech && chunks >= VOICE_WAIT_CHUNKS) break;
+    }
+    esp_codec_dev_close(s_mic);
+    s_level = 0;
+    s_state = AUDIO_IDLE;
+    ESP_LOGI(TAG, "Voix : %d blocs, parole %d, bruit %d, max %d, gain x%.1f, conseil %c", chunks,
+             speech, (int)floor_rms, (int)loudest, gain, hint ? hint : '-');
+    if (!ok) return -1;
+    return *ctl != VOICE_ABORT && chunks > VOICE_SKIP_CHUNKS && (speech || *ctl == VOICE_FINISH);
+}
+
+bool svc_audio_voice_stream(voice_source_t source, void *ctx, const volatile voice_ctl_t *ctl)
+{
+    static int16_t block[CHUNK / sizeof(int16_t)], mono[VOICE_FRAMES]; // réservés par voice_claim
+    if (!voice_claim()) return false;
+    s_volume = settings_volume();
+    bool ok = speaker_start();
+    while (ok && *ctl == VOICE_GO) {
+        int n = source(ctx, mono, VOICE_FRAMES);
+        if (n < 0) break;
+        int peak = 0;
+        for (int i = 0; i < (int)VOICE_FRAMES; i++) {
+            int16_t v = i < n ? mono[i] : 0;
+            block[i * 2] = block[i * 2 + 1] = v;
+            if (abs(v) > peak) peak = abs(v);
+        }
+        s_level = peak >= 16384 ? 100 : peak * 100 / 16384;
+        ok = esp_codec_dev_write(s_speaker, block, CHUNK) == ESP_CODEC_DEV_OK;
+    }
+    s_level = 0;
+    if (ok) speaker_stop();
+    s_state = AUDIO_IDLE;
+    return ok;
+}
+
+int svc_audio_level(void)
+{
+    return s_level;
 }

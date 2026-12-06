@@ -62,3 +62,9 @@ CONFIG_LWIP_SNTP_MAX_SERVERS=3
 # OTA : retour automatique à l'image précédente si la nouvelle ne réussit pas
 # un premier fetch (voir mc_ota_mark_valid).
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Latence de la conversation English Coach : par défaut (4 segments, 5760 o) le
+# débit plafonne à fenêtre / aller-retour du tunnel, environ 70 Ko/s.
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=32768
+CONFIG_LWIP_TCP_WND_DEFAULT=32768
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=32

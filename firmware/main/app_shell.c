@@ -27,6 +27,7 @@ static lv_obj_t *s_clock;
 static lv_obj_t *s_weather_zone;
 static lv_obj_t *s_weather_icon;
 static lv_obj_t *s_weather_text;
+static lv_obj_t *s_settings_zone;
 static lv_obj_t *s_network_zone;
 static lv_obj_t *s_clock_zone;
 static entry_t s_stack[STACK_MAX];
@@ -322,9 +323,11 @@ static lv_obj_t *header_label(lv_obj_t *zone, const lv_font_t *font)
     return label;
 }
 
-void shell_set_header_actions(lv_event_cb_t weather, lv_event_cb_t network, lv_event_cb_t clock)
+void shell_set_header_actions(lv_event_cb_t weather, lv_event_cb_t settings,
+                              lv_event_cb_t network, lv_event_cb_t clock)
 {
     lv_obj_add_event_cb(s_weather_zone, weather, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(s_settings_zone, settings, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(s_network_zone, network, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(s_clock_zone, clock, LV_EVENT_CLICKED, NULL);
 }
@@ -368,6 +371,8 @@ void shell_init(void)
     s_weather_icon = lv_image_create(s_weather_zone);
     s_weather_text = header_label(s_weather_zone, &lv_font_montserrat_16);
     lv_obj_add_flag(s_weather_zone, LV_OBJ_FLAG_HIDDEN);
+    s_settings_zone = header_zone(bar);
+    lv_label_set_text(header_label(s_settings_zone, &lv_font_montserrat_20), LV_SYMBOL_SETTINGS);
     s_network_zone = header_zone(bar);
     s_status = header_label(s_network_zone, &lv_font_montserrat_14);
     s_clock_zone = header_zone(bar);
