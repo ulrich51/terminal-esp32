@@ -6,6 +6,7 @@
 #include "bsp/display.h"
 #include "app_clock.h"
 #include "app_coach.h"
+#include "app_image.h"
 #include "app_settings.h"
 #include "app_settings_pages.h"
 #include "app_shell.h"
@@ -15,6 +16,7 @@
 #include "mc_ui.h"
 #include "mc_wg.h"
 #include "svc_i2c.h"
+#include "svc_imu.h"
 #include "svc_power.h"
 #include "svc_rtc.h"
 #include "svc_settings.h"
@@ -166,11 +168,17 @@ static void open_english_coach(lv_event_t *e)
     app_coach_open();
 }
 
+static void open_image_generator(lv_event_t *e)
+{
+    app_image_open();
+}
+
 static void build_ui(void)
 {
     static const shell_tile_t apps[] = {
         { NULL, &img_logo, "MISSION CONTROL", open_mission_control },
         { NULL, &img_robot, "ENGLISH COACH", open_english_coach },
+        { LV_SYMBOL_IMAGE, NULL, "IMAGE GENERATOR", open_image_generator },
     };
 
     lv_display_t *display = lv_display_get_default();
@@ -208,6 +216,8 @@ void app_main(void)
     build_ui();
     bsp_display_unlock();
     ESP_ERROR_CHECK_WITHOUT_ABORT(bsp_display_brightness_set(settings_brightness()));
+
+    ESP_ERROR_CHECK_WITHOUT_ABORT(svc_imu_start());
 
     xTaskCreate(poll_task, "mc_poll", 8192, NULL, 5, &s_poll_task);
 }
