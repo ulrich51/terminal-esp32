@@ -18,7 +18,7 @@ typedef enum { INFO_NEWS, INFO_LLMFIT } info_kind_t;
 typedef struct {
     info_kind_t kind;
     lv_obj_t *pick;   // liste des villes (actualités)
-    lv_obj_t *header; // résumé du matériel (llmfit)
+    lv_obj_t *header; // résumé du matériel (llmfit), zone défilante à gauche du bouton
     lv_obj_t *body;   // zone défilante
     lv_obj_t *text;   // texte de la ville affichée (actualités)
     lv_obj_t *status;
@@ -85,6 +85,8 @@ static void plain(char *dst, size_t size, const char *src)
 static void set_status(session_t *s, const char *text, bool error)
 {
     lv_label_set_text(s->status, text);
+    if (text[0]) lv_obj_remove_flag(s->status, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(s->status, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_text_color(s->status, error ? COLOR_ERROR : COLOR_DORMANT, 0);
 }
 
@@ -198,6 +200,12 @@ static void llmfit_load(session_t *s)
              (int)num_of(sys, "gpu_count"), gpu, num_of(sys, "vram"), num_of(sys, "ram"),
              text_of(sys, "backend"), (int)num_of(json, "total"));
     lv_label_set_text(s->header, header);
+    {   // La rangée du haut épouse le texte (entre 40 et 76 px) : plus de vide avant la ligne.
+        lv_obj_t *top = lv_obj_get_parent(lv_obj_get_parent(s->header));
+        lv_obj_update_layout(top);
+        int h = lv_obj_get_height(s->header) + 2;
+        lv_obj_set_height(top, h < 40 ? 40 : (h > 76 ? 76 : h));
+    }
 
     lv_obj_clean(s->body);
     int rank = 1;
@@ -267,7 +275,8 @@ static void open_page(info_kind_t kind, const char *title)
         return;
     }
     lv_obj_set_style_pad_all(page, 10, 0);
-    lv_obj_set_style_pad_gap(page, 8, 0);
+    lv_obj_set_style_pad_top(page, 2, 0); // bouton collé en haut
+    lv_obj_set_style_pad_gap(page, 4, 0);
     lv_obj_remove_flag(page, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(page, page_closed, LV_EVENT_DELETE, s);
 
@@ -275,24 +284,40 @@ static void open_page(info_kind_t kind, const char *title)
     lv_obj_remove_style_all(top);
     lv_obj_set_size(top, LV_PCT(100), 44);
     lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_gap(top, 8, 0);
     lv_obj_remove_flag(top, LV_OBJ_FLAG_SCROLLABLE);
     if (kind == INFO_NEWS) {
         s->pick = lv_dropdown_create(top);
         lv_dropdown_set_options(s->pick, "Chargement...");
-        lv_obj_set_size(s->pick, 250, 40);
+        lv_obj_set_height(s->pick, 40);
+        lv_obj_set_flex_grow(s->pick, 1); // même gabarit que le détail llmfit
         lv_obj_set_style_text_font(s->pick, &lv_font_montserrat_14, 0);
         lv_obj_set_style_text_font(lv_dropdown_get_list(s->pick), &lv_font_montserrat_14, 0);
         lv_obj_add_event_cb(s->pick, city_changed, LV_EVENT_VALUE_CHANGED, s);
     } else {
-        s->header = ui_label(top, "AI-Tower", COLOR_CYAN, &lv_font_montserrat_14);
-        lv_obj_set_flex_grow(s->header, 1);
-        lv_obj_set_width(s->header, 250);
+        // Détail du matériel à gauche du bouton, défilable au doigt.
+        lv_obj_set_height(top, 76);
+        lv_obj_t *box = lv_obj_create(top);
+        lv_obj_remove_style_all(box);
+        lv_obj_set_height(box, LV_PCT(100));
+        lv_obj_set_flex_grow(box, 1);
+        lv_obj_add_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(box, LV_DIR_VER);
+        s->header = ui_label(box, "", COLOR_CYAN, &lv_font_montserrat_14);
     }
     lv_obj_t *again = ui_button(top, "Actualiser", refresh_clicked, s);
-    lv_obj_set_flex_grow(again, 1);
+    lv_obj_set_size(again, 130, 40);
+
+    // Fine ligne de séparation, même couleur que le bouton.
+    lv_obj_t *line = lv_obj_create(page);
+    lv_obj_remove_style_all(line);
+    lv_obj_set_size(line, LV_PCT(100), 1);
+    lv_obj_set_style_bg_color(line, COLOR_CYAN, 0);
+    lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+
     s->status = ui_label(page, "", COLOR_DORMANT, &lv_font_montserrat_14);
+    lv_obj_add_flag(s->status, LV_OBJ_FLAG_HIDDEN);
 
     s->body = lv_obj_create(page);
     lv_obj_remove_style_all(s->body);
