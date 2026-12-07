@@ -14,6 +14,7 @@
 #include "svc_i2c.h"
 #include "svc_power.h"
 #include "svc_settings.h"
+#include "svc_sleep.h"
 #include "ui_theme.h"
 
 static lv_obj_t *s_value;
@@ -189,4 +190,11 @@ void settings_about_open(lv_event_t *e)
                          svc_i2c_present(svc_i2c_chips[i].address) ? "detectee" : "absente");
     }
     ui_label(page, chips, COLOR_DORMANT, &lv_font_montserrat_14);
+}
+
+// ---- Veille --------------------------------------------------------------
+
+void settings_sleep_open(lv_event_t *e)
+{
+    svc_sleep_now();
 }

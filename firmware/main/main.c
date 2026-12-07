@@ -21,6 +21,7 @@
 #include "svc_power.h"
 #include "svc_rtc.h"
 #include "svc_settings.h"
+#include "svc_sleep.h"
 #include "svc_wifi.h"
 #include "ui_assets.h"
 #include "ui_theme.h"
@@ -215,6 +216,7 @@ static void build_ui(void)
 
 void app_main(void)
 {
+    svc_sleep_release(); // après une veille profonde, le rétroéclairage est encore figé
     ESP_ERROR_CHECK(settings_init());
     bsp_display_start();
 
@@ -227,6 +229,7 @@ void app_main(void)
 
     bsp_display_lock(0);
     build_ui();
+    svc_sleep_auto_start();
     bsp_display_unlock();
     ESP_ERROR_CHECK_WITHOUT_ABORT(bsp_display_brightness_set(settings_brightness()));
 

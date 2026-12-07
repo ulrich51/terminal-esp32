@@ -11,6 +11,7 @@ void app_settings_open(void)
         { LV_SYMBOL_EYE_OPEN, NULL, "AFFICHAGE", settings_display_open },
         { LV_SYMBOL_BATTERY_FULL, NULL, "ALIMENTATION", settings_power_open },
         { LV_SYMBOL_LIST, NULL, "A PROPOS", settings_about_open },
+        { LV_SYMBOL_POWER, NULL, "VEILLE", settings_sleep_open },
     };
     lv_obj_t *page = shell_open("Reglages");
     if (page) shell_tiles(page, tiles, sizeof(tiles) / sizeof(tiles[0]));
