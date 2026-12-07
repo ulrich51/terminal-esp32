@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS "main.c" "mc_client.c" "mc_ui.c" "mc_wg.c" "mc_ota.c"
-         "ui_theme.c" "app_shell.c" "app_clock.c" "app_time.c" "app_weather.c" "app_coach.c" "app_image.c" "mc_image.c" "mc_coach.c" "mc_adpcm.c" "orb.c" "ui_assets.c"
+         "ui_theme.c" "app_shell.c" "app_clock.c" "app_time.c" "app_weather.c" "app_coach.c" "app_image.c" "mc_image.c" "app_info.c" "mc_info.c" "mc_coach.c" "mc_adpcm.c" "orb.c" "ui_assets.c"
          "app_settings.c" "app_settings_wifi.c" "app_settings_device.c"
          "svc_settings.c" "svc_i2c.c" "svc_imu.c" "svc_power.c" "svc_rtc.c"
          "svc_wifi.c" "svc_prov.c" "svc_audio.c"

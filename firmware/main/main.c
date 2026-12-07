@@ -7,6 +7,7 @@
 #include "app_clock.h"
 #include "app_coach.h"
 #include "app_image.h"
+#include "app_info.h"
 #include "app_settings.h"
 #include "app_settings_pages.h"
 #include "app_shell.h"
@@ -173,12 +174,24 @@ static void open_image_generator(lv_event_t *e)
     app_image_open();
 }
 
+static void open_news(lv_event_t *e)
+{
+    app_news_open();
+}
+
+static void open_llmfit(lv_event_t *e)
+{
+    app_llmfit_open();
+}
+
 static void build_ui(void)
 {
     static const shell_tile_t apps[] = {
         { NULL, &img_logo, "MISSION CONTROL", open_mission_control },
         { NULL, &img_robot, "ENGLISH COACH", open_english_coach },
         { LV_SYMBOL_IMAGE, NULL, "IMAGE GENERATOR", open_image_generator },
+        { LV_SYMBOL_GPS, NULL, "WORLDWIDE NEWS", open_news },
+        { LV_SYMBOL_SETTINGS, NULL, "LLMFIT", open_llmfit },
     };
 
     lv_display_t *display = lv_display_get_default();
