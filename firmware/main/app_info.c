@@ -13,7 +13,7 @@
 #define MAX_CITIES 12
 #define PICK_LEN 400
 
-typedef enum { INFO_NEWS, INFO_LLMFIT } info_kind_t;
+typedef enum { INFO_NEWS, INFO_LLMFIT, INFO_AISYSTEM } info_kind_t;
 
 typedef struct {
     info_kind_t kind;
@@ -227,12 +227,96 @@ static void llmfit_load(session_t *s)
     bsp_display_unlock();
 }
 
+// ---------- AI SYSTEM ----------
+
+static void fmt_bps(char *dst, size_t size, double bps)
+{
+    if (bps >= 1e6) snprintf(dst, size, "%.1f Mo/s", bps / 1e6);
+    else if (bps >= 1e3) snprintf(dst, size, "%.0f Ko/s", bps / 1e3);
+    else snprintf(dst, size, "%.0f o/s", bps);
+}
+
+static lv_color_t load_color(double percent)
+{
+    return percent >= 90 ? COLOR_ERROR : (percent >= 70 ? COLOR_RALENTI : COLOR_ACTIF);
+}
+
+static void add_row(session_t *s, const char *title, const char *detail, lv_color_t color)
+{
+    lv_obj_t *label = ui_label(s->body, title, COLOR_TEXT, &lv_font_montserrat_14);
+    lv_obj_set_style_pad_top(label, 8, 0);
+    ui_label(s->body, detail, color, &lv_font_montserrat_14);
+}
+
+static void add_gpu(session_t *s, const cJSON *g)
+{
+    char name[40], model[48], line[160];
+    plain(name, sizeof(name), text_of(g, "name"));
+    if (cJSON_IsTrue(cJSON_GetObjectItem(g, "absent"))) {
+        add_row(s, name, "absent", COLOR_DORMANT);
+        return;
+    }
+    plain(model, sizeof(model), text_of(g, "model"));
+    snprintf(line, sizeof(line), "%s  %.0f%%  VRAM %.1f/%.0f Go  %.0f C  %.0f W", model, num_of(g, "busy"),
+             num_of(g, "vram"), num_of(g, "vram_total"), num_of(g, "temp"), num_of(g, "power"));
+    add_row(s, name, line, load_color(num_of(g, "busy")));
+}
+
+static void aisystem_load(session_t *s)
+{
+    cJSON *json = mc_info_get("/api/kiosk/aisystem");
+    if (!ui_lock(s)) {
+        cJSON_Delete(json);
+        return;
+    }
+    const cJSON *machine = json ? cJSON_GetObjectItem(json, "machine") : NULL;
+    if (!machine) {
+        set_status(s, json ? "Mesures AI-Tower indisponibles" : "Mission Control inaccessible", true);
+        cJSON_Delete(json);
+        bsp_display_unlock();
+        return;
+    }
+    char header[160];
+    const char *state = text_of(machine, "state");
+    snprintf(header, sizeof(header), "Etat machine : %s\nCPU %.0f%%  %.0f C  charge %.2f\nUptime %s", state,
+             num_of(machine, "cpu"), num_of(machine, "temp"), num_of(machine, "load"), text_of(machine, "uptime"));
+    lv_label_set_text(s->header, header);
+    lv_obj_set_style_text_color(s->header, strcmp(state, "OK") ? (strcmp(state, "ATTENTION") ? COLOR_ERROR : COLOR_RALENTI) : COLOR_ACTIF, 0);
+    {
+        lv_obj_t *top = lv_obj_get_parent(lv_obj_get_parent(s->header));
+        lv_obj_update_layout(top);
+        int h = lv_obj_get_height(s->header) + 2;
+        lv_obj_set_height(top, h < 40 ? 40 : (h > 76 ? 76 : h));
+    }
+
+    lv_obj_clean(s->body);
+    add_gpu(s, cJSON_GetObjectItem(json, "egpu1"));
+    add_gpu(s, cJSON_GetObjectItem(json, "egpu2"));
+    char line[120];
+    const cJSON *ram = cJSON_GetObjectItem(json, "ram"), *disk = cJSON_GetObjectItem(json, "disk");
+    const cJSON *net = cJSON_GetObjectItem(json, "net");
+    snprintf(line, sizeof(line), "%.0f%%  %.1f / %.0f Go", num_of(ram, "percent"), num_of(ram, "used"), num_of(ram, "total"));
+    add_row(s, "RAM", line, load_color(num_of(ram, "percent")));
+    snprintf(line, sizeof(line), "%.0f%%  %.0f / %.0f Go", num_of(disk, "percent"), num_of(disk, "used"), num_of(disk, "total"));
+    add_row(s, "Disque", line, load_color(num_of(disk, "percent")));
+    char down[24], up[24];
+    fmt_bps(down, sizeof(down), num_of(net, "down"));
+    fmt_bps(up, sizeof(up), num_of(net, "up"));
+    snprintf(line, sizeof(line), "Recu %s  Envoye %s", down, up);
+    add_row(s, "Reseau", line, COLOR_CYAN);
+    set_status(s, "", false);
+    cJSON_Delete(json);
+    bsp_display_unlock();
+}
+
 // ---------- commun ----------
 
 static void info_task(void *arg)
 {
     session_t *s = arg;
-    if (s->kind == INFO_NEWS) news_load(s); else llmfit_load(s);
+    if (s->kind == INFO_NEWS) news_load(s);
+    else if (s->kind == INFO_AISYSTEM) aisystem_load(s);
+    else llmfit_load(s);
     bsp_display_lock(0);
     s->busy = false;
     bool orphan = s->closed;
@@ -340,4 +424,9 @@ void app_news_open(void)
 void app_llmfit_open(void)
 {
     open_page(INFO_LLMFIT, "LLMFIT");
+}
+
+void app_aisystem_open(void)
+{
+    open_page(INFO_AISYSTEM, "AI SYSTEM");
 }

@@ -185,6 +185,11 @@ static void open_llmfit(lv_event_t *e)
     app_llmfit_open();
 }
 
+static void open_aisystem(lv_event_t *e)
+{
+    app_aisystem_open();
+}
+
 static void build_ui(void)
 {
     static const shell_tile_t apps[] = {
@@ -193,6 +198,7 @@ static void build_ui(void)
         { LV_SYMBOL_IMAGE, NULL, "IMAGE GENERATOR", open_image_generator },
         { LV_SYMBOL_GPS, NULL, "WORLDWIDE NEWS", open_news },
         { LV_SYMBOL_SETTINGS, NULL, "LLMFIT", open_llmfit },
+        { LV_SYMBOL_CHARGE, NULL, "AI SYSTEM", open_aisystem },
     };
 
     lv_display_t *display = lv_display_get_default();
