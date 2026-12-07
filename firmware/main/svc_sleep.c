@@ -6,6 +6,7 @@
 #include "esp_sleep.h"
 #include "esp_wifi.h"
 #include "lvgl.h"
+#include "svc_power.h"
 #include "svc_sleep.h"
 
 static const char *TAG = "svc_sleep";
@@ -36,7 +37,11 @@ void svc_sleep_now(void)
 
 static void idle_tick(lv_timer_t *timer)
 {
-    if (lv_display_get_inactive_time(NULL) >= SLEEP_IDLE_MS) svc_sleep_now();
+    if (lv_display_get_inactive_time(NULL) < SLEEP_IDLE_MS) return;
+    // Branché en USB : le terminal reste allumé (veille automatique sur batterie seulement).
+    power_status_t power;
+    svc_power_read(&power);
+    if (!power.usb_present) svc_sleep_now();
 }
 
 void svc_sleep_auto_start(void)

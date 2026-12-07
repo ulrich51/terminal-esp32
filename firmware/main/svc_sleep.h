@@ -7,7 +7,7 @@
 
 // À appeler au tout début d'app_main : libère le rétroéclairage figé avant la veille.
 void svc_sleep_release(void);
-// Mise en veille automatique après SLEEP_IDLE_MS sans toucher. Sous verrou LVGL.
+// Mise en veille automatique après SLEEP_IDLE_MS sans toucher, sur batterie seulement (pas si l'USB est branché). Sous verrou LVGL.
 void svc_sleep_auto_start(void);
 // Entre en veille profonde (ne retourne pas).
 void svc_sleep_now(void);
